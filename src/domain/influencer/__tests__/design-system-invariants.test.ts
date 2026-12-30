@@ -545,6 +545,89 @@ function findUnguardedBillingPriceViolations(relPath: string, content: string): 
   return violations;
 }
 
+const EMPTY_CATCH_BANNED_FILES = new Set([
+  'src/stores/auth-store.ts',
+  'modules/starmiro-storekit/index.ts',
+]);
+
+const CRITICAL_GATEWAY_METHODS = new Set([
+  'fetchBillingMe',
+  'fetchBillingCatalog',
+  'verifyAppleTransaction',
+  'restoreApplePurchases',
+  'createMultiView',
+  'checkFilesStatus',
+]);
+
+function isSilentRejectHandler(node: ts.Expression): boolean {
+  if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return false;
+  const body = node.body;
+  if (ts.isBlock(body)) {
+    if (body.statements.length === 0) return true;
+    if (body.statements.length === 1 && ts.isReturnStatement(body.statements[0])) {
+      const expr = body.statements[0].expression;
+      if (!expr) return true;
+      const txt = expr.getText().trim();
+      return txt === 'undefined' || txt === 'null';
+    }
+    return false;
+  }
+  const txt = body.getText().trim();
+  return txt === 'undefined' || txt === 'null';
+}
+
+function getCriticalCallLabel(expr: ts.Expression): string | null {
+  let target: ts.Expression = expr;
+  while (
+    ts.isCallExpression(target) &&
+    ts.isPropertyAccessExpression(target.expression) &&
+    target.expression.name.text === 'then'
+  ) {
+    target = target.expression.expression;
+  }
+  if (!ts.isCallExpression(target) || !ts.isPropertyAccessExpression(target.expression)) {
+    return null;
+  }
+  const recv = target.expression.expression;
+  const method = target.expression.name.text;
+  if (!ts.isIdentifier(recv)) return null;
+  if (recv.text === 'StarmiroStoreKit') return `StarmiroStoreKit.${method}`;
+  if (recv.text === 'gatewayApi' && CRITICAL_GATEWAY_METHODS.has(method)) {
+    return `gatewayApi.${method}`;
+  }
+  return null;
+}
+
+function findSilentCriticalCatchViolations(relPath: string, content: string): string[] {
+  const sf = parseSource(relPath, content);
+  const violations: string[] = [];
+  const checkEmptyCatch = EMPTY_CATCH_BANNED_FILES.has(relPath);
+
+  const visit = (node: ts.Node): void => {
+    if (checkEmptyCatch && ts.isCatchClause(node) && node.block.statements.length === 0) {
+      violations.push(`${relPath}:${lineOf(sf, node)}: empty catch block in critical module`);
+    }
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const prop = node.expression.name.text;
+      if (prop === 'catch' && node.arguments[0] && isSilentRejectHandler(node.arguments[0])) {
+        const label = getCriticalCallLabel(node.expression.expression);
+        if (label) {
+          violations.push(`${relPath}:${lineOf(sf, node)}: silent .catch() on ${label}`);
+        }
+      } else if (prop === 'then' && node.arguments[1] && isSilentRejectHandler(node.arguments[1])) {
+        const label = getCriticalCallLabel(node.expression.expression);
+        if (label) {
+          violations.push(`${relPath}:${lineOf(sf, node)}: silent .then() reject handler on ${label}`);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  return violations;
+}
+
 /**
  * Generalized cross-file design-system and architectural invariant gate.
  * Keep per-component UI assertions out of here; add only repo-wide invariants
@@ -765,6 +848,23 @@ describe('repo-wide design-system & boundary invariants', () => {
     }
 
     expect(billingFiles.length).toBeGreaterThanOrEqual(3);
+    expect(violations).toEqual([]);
+  });
+
+  it('forbids empty catch blocks in auth/StoreKit modules and silent catches on critical billing or generation API calls', async () => {
+    const files = [
+      ...scanRepoFiles('src/stores/**/*.ts'),
+      ...scanRepoFiles('modules/starmiro-storekit/**/*.ts'),
+    ]
+      .filter((relPath) => !relPath.includes('__tests__/'))
+      .sort();
+    expect(files.length).toBeGreaterThan(0);
+
+    const violations: string[] = [];
+    for (const relPath of files) {
+      const content = await readRepoText(relPath);
+      violations.push(...findSilentCriticalCatchViolations(relPath, content));
+    }
     expect(violations).toEqual([]);
   });
 
@@ -1057,5 +1157,34 @@ describe('design-system invariant helper self-tests', () => {
       }
     `;
     expect(findUnguardedBillingPriceViolations('src/goodPaywall.tsx', guarded)).toEqual([]);
+  });
+
+  it('catches empty catches in auth/StoreKit modules and silent rejection handlers on critical billing or generation calls', () => {
+    const badAuth = `
+      async function run(token: string, txId: string) {
+        try {
+          await gatewayApi.fetchBillingMe(token).catch(() => null);
+          await StarmiroStoreKit.finishTransaction(txId).catch(() => undefined);
+          await gatewayApi.createMultiView(token, 'id', 'req').then(() => 1).catch(() => undefined);
+        } catch {}
+      }
+    `;
+    expect(findSilentCriticalCatchViolations('src/stores/auth-store.ts', badAuth)).toEqual([
+      'src/stores/auth-store.ts:4: silent .catch() on gatewayApi.fetchBillingMe',
+      'src/stores/auth-store.ts:5: silent .catch() on StarmiroStoreKit.finishTransaction',
+      'src/stores/auth-store.ts:6: silent .catch() on gatewayApi.createMultiView',
+      'src/stores/auth-store.ts:7: empty catch block in critical module',
+    ]);
+
+    const goodAuth = `
+      async function run(token: string, txId: string) {
+        try {
+          await StarmiroStoreKit.finishTransaction(txId);
+        } catch (err) {
+          console.warn('failed', err);
+        }
+      }
+    `;
+    expect(findSilentCriticalCatchViolations('src/stores/auth-store.ts', goodAuth)).toEqual([]);
   });
 });

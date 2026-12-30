@@ -1247,7 +1247,9 @@ describe('app-billing domain helpers', () => {
     const syncStart = authSrc.indexOf('async syncStoreKitPrices(');
     const syncSlice = authSrc.slice(syncStart, syncStart + 1800);
     expect(syncSlice).not.toContain('authStateEpoch');
-    expect(syncSlice).toContain('set({ storeKitPrices: indexed, storeKitPricesStatus: \'ready\' });');
+    expect(syncSlice).toContain(
+      "set({ storeKitPrices: indexed, storeKitPricesStatus: 'ready', storeKitPricesError: null });",
+    );
 
     expect(rechargeSrc).toContain('syncStoreKitPrices');
     expect(rechargeSrc).toContain('productIdsKey');

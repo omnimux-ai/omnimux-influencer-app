@@ -1,4 +1,5 @@
 import { File } from 'expo-file-system';
+import { summarizeDiagnosticError } from '@/domain/influencer/error-observability';
 import { shouldCheckLocalVideoForNormalization } from '@/domain/influencer/video-container-check';
 import {
   StarmiroVideoNormalizer,
@@ -106,8 +107,9 @@ export async function inspectLocalVideoGatewayCompliance(
       compliant: Boolean(result.compliant),
       reason: result.reason,
     };
-  } catch {
-    return null;
+  } catch (err) {
+    console.warn('[video-normalizer] inspectVideo failed', summarizeDiagnosticError(err));
+    return { compliant: false, reason: 'inspect_error' };
   }
 }
 

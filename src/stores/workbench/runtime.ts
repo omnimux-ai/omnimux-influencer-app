@@ -7,6 +7,7 @@ import { getApiBaseUrl, getInitialDataMode, getMediaBaseUrl, type DataMode } fro
 import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import { tActive } from '@/i18n/translate';
 import { isSessionExpiredError } from '@/domain/influencer/auth-gate';
+import { summarizeDiagnosticError } from '@/domain/influencer/error-observability';
 import { isLiveAccountScope, resolveIdentityStorageScope, type AccountStorageScope, type IdentityStorageScope } from '@/domain/influencer/identity-scope';
 import { areTaskListsEqual, filterVisibleWorkTasks, hasActiveGatewayTasks, hydrateMultiviewTasks, mergeGatewayCharactersIntoIdentities, mergeLocalVideoTaskMetadata, normalizeGatewayTask, prependTaskToWorks, reconcileAutoDefaultIdentityTasks, type GatewayCapabilities } from '@/domain/influencer/live-adapters';
 import { isLocalImportedTask } from '@/domain/influencer/local-works';
@@ -620,7 +621,13 @@ export function reconcileLiveTaskPages(params: {
           useToastStore.getState().show(tActive('store.wb.mvAutoTriggered'), 'success');
           return get().syncLiveTasks({ fresh: true });
         })
-        .catch(() => undefined);
+        .catch((err) => {
+          console.warn('[workbench] auto createMultiView failed', {
+            taskId: charTaskId,
+            ...summarizeDiagnosticError(err),
+          });
+          useToastStore.getState().show(tActive('store.wb.mvAutoFailed'), 'error');
+        });
     }
   }
 }

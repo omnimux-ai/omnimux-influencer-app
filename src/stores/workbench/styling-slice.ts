@@ -3,6 +3,7 @@ import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import { tActive } from '@/i18n/translate';
 import { canUseFreeOnboardingSingleView, shouldShowDailyFreeStylingBadge } from '@/domain/influencer/app-billing';
 import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
+import { summarizeDiagnosticError } from '@/domain/influencer/error-observability';
 import { filterIdentitiesForScope, isLiveAccountScope } from '@/domain/influencer/identity-scope';
 import { buildAlbumImportedIdentity, validateAlbumIdentityCandidates } from '@/domain/influencer/identity-import';
 import { normalizeIdentityName } from '@/domain/influencer/body-presets';
@@ -119,7 +120,9 @@ export function createStylingSlice(
       scope,
     }).then(
       () => undefined,
-      () => undefined,
+      (err) => {
+        console.warn('[workbench] preuploadLocalImage failed', summarizeDiagnosticError(err));
+      },
     );
   },
 
@@ -170,7 +173,9 @@ export function createStylingSlice(
           });
         }
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        console.warn('[workbench] preuploadLocalVideo failed', summarizeDiagnosticError(err));
+      });
   },
 
   preuploadRefVideo(refVideo, opts) {
@@ -218,7 +223,9 @@ export function createStylingSlice(
           });
         }
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        console.warn('[workbench] preuploadRefVideo failed', summarizeDiagnosticError(err));
+      });
   },
 
   preuploadUpscaleImage(item, activeModel) {
@@ -283,7 +290,9 @@ export function createStylingSlice(
           }
         }
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        console.warn('[workbench] preuploadUpscaleImage failed', summarizeDiagnosticError(err));
+      });
   },
 
   async generateStylingPreview(input, opts) {
