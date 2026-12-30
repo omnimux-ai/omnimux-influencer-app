@@ -1,4 +1,5 @@
 import type { AppEdition, AppLocale, PublicAssetMarket } from './app-edition';
+import { fromCnWireModelId } from './cn-model-compliance';
 import type {
   CharacterDesignCategory,
   CharacterDesignPreset,
@@ -603,7 +604,10 @@ export function resolveCnCharacterDesignModel(
   identityModels?: readonly IdentityModelOption[],
 ): CnCharacterModelSpec {
   const gpt26 = (identityModels ?? []).find(
-    (m) => m.id === 'gpt-image-2.6' && m.available && m.supportsReference,
+    (m) =>
+      fromCnWireModelId(m.id.trim()).toLowerCase() === 'gpt-image-2.6' &&
+      m.available &&
+      m.supportsReference,
   );
   if (!gpt26) {
     return { modelId: 'gpt-image-2.6', modelVersion: 'flare', resolution: '1K' };

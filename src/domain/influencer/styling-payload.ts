@@ -1,4 +1,5 @@
 import type { AppLocale } from './app-edition';
+import { fromCnWireModelId } from './cn-model-compliance';
 import {
   isPinnedPublicStyleReference,
   isPublicStyleKey,
@@ -402,10 +403,12 @@ export function compileStylingRequestPayload(
   }
 
   const models = input.models?.length ? input.models : DEFAULT_STYLING_MODELS;
+  const canonicalModelId = fromCnWireModelId(input.modelId.trim());
   const modelSpec =
-    models.find((m) => m.id === input.modelId) ??
-    DEFAULT_STYLING_MODELS.find((m) => m.id === input.modelId) ??
+    models.find((m) => fromCnWireModelId(m.id.trim()) === canonicalModelId) ??
+    DEFAULT_STYLING_MODELS.find((m) => m.id === canonicalModelId) ??
     DEFAULT_STYLING_MODELS[0];
+  const resolvedModelId = fromCnWireModelId(modelSpec.id.trim());
   const effectiveTotalCap = Math.max(
     1,
     Math.min(input.maxTotalImages ?? MAX_STYLING_TOTAL_IMAGES, modelSpec.maxReferenceImages),
@@ -498,12 +501,12 @@ export function compileStylingRequestPayload(
   let resolvedResolution: IdentityResolution = modelSpec.resolutions.includes(input.resolution)
     ? input.resolution
     : modelSpec.defaultResolution;
-  if (modelSpec.id === 'nano-banana-2-lite') {
+  if (resolvedModelId === 'nano-banana-2-lite') {
     resolvedResolution = '1K';
   }
 
   const resolvedModelVersion =
-    modelSpec.id === 'gpt-image-2.6' &&
+    resolvedModelId === 'gpt-image-2.6' &&
     input.modelVersion &&
     (modelSpec.versions ?? ['flare', 'sunburst']).includes(input.modelVersion)
       ? input.modelVersion
@@ -519,7 +522,7 @@ export function compileStylingRequestPayload(
     ok: true,
     payload: {
       ...(emitRetouchMode ? { mode: 'retouch' as const } : {}),
-      model: modelSpec.id,
+      model: resolvedModelId,
       ...(resolvedModelVersion ? { model_version: resolvedModelVersion } : {}),
       resolution: resolvedResolution,
       aspect_ratio: effectiveAspectRatio,
