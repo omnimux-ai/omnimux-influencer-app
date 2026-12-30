@@ -754,4 +754,107 @@ describe('auth gate domain rules', () => {
     expect(authStoreSrc).toContain("AppState.currentState === 'background'");
     expect(authStoreSrc).toContain("nextState === 'active'");
   });
+
+  it('localizes non-English iOS ASAuthorizationError strings and unmapped native Apple errors', () => {
+    const zhUnavailable = '当前设备暂不可用 Apple 登录，请检查本机 Apple 账户设置或改用验证码登录';
+    const zh1000Inputs = [
+      '未能完成操作。（com.apple.AuthenticationServices.AuthorizationError错误1000。）',
+      '未能完成操作。（com.apple.AuthenticationServices.AuthorizationError 错误 1000。）',
+      '無法完成作業。（com.apple.AuthenticationServices.AuthorizationError錯誤1000。）',
+      '操作を完了できませんでした。（com.apple.AuthenticationServices.AuthorizationErrorエラー1000。）',
+      'Error Domain=com.apple.AuthenticationServices.AuthorizationError Code=1000 "(null)"',
+    ];
+    for (const raw of zh1000Inputs) {
+      const msg = formatNativeAuthErrorMessage(new Error(raw), 'zh-CN', 'cn');
+      expect(msg).toBe(zhUnavailable);
+      expect(msg).not.toContain('AuthorizationError');
+      expect(msg).not.toContain('1000');
+      expect(msg).not.toMatch(/浏览器|网页|[·✦]/);
+    }
+
+    expect(
+      formatNativeAuthErrorMessage(
+        new Error('未能完成操作。（com.apple.AuthenticationServices.AuthorizationError错误1000。）'),
+        'en',
+        'global',
+      ),
+    ).toBe(
+      'Apple sign-in is unavailable on this device. Check your Apple Account settings or use Google or email.',
+    );
+    expect(
+      formatNativeAuthErrorMessage(
+        new Error('未能完成操作。（com.apple.AuthenticationServices.AuthorizationError错误1000。）'),
+        'en',
+        'cn',
+      ),
+    ).toBe(
+      'Apple sign-in is unavailable on this device. Check your Apple Account settings or use SMS or WeChat.',
+    );
+
+    expect(
+      formatNativeAuthErrorMessage(
+        new Error('未能完成操作。（com.apple.AuthenticationServices.AuthorizationError错误1004。）'),
+        'zh-CN',
+        'cn',
+      ),
+    ).toBe('Apple 登录请求失败，请检查网络后重试');
+    expect(
+      formatNativeAuthErrorMessage(
+        new Error('未能完成操作。（com.apple.AuthenticationServices.AuthorizationError错误1004。）'),
+        'en',
+        'global',
+      ),
+    ).toBe('Apple sign-in request failed. Check your connection and try again.');
+
+    for (const raw of [
+      '未能完成操作。（com.apple.AuthenticationServices.AuthorizationError错误1002。）',
+      '未能完成操作。（com.apple.AuthenticationServices.AuthorizationError错误1003。）',
+      '未能完成操作。（com.apple.AuthenticationServices.AuthorizationError错误1005。）',
+      '未能完成操作。（com.apple.AuthenticationServices.AuthorizationError错误10001。）',
+    ]) {
+      expect(formatNativeAuthErrorMessage(new Error(raw), 'zh-CN', 'cn')).toBe(
+        'Apple 登录失败，请稍后重试',
+      );
+      expect(formatNativeAuthErrorMessage(new Error(raw), 'en', 'global')).toBe(
+        'Apple sign-in failed. Please try again.',
+      );
+    }
+
+    expect(
+      formatNativeAuthErrorMessage(new Error('Apple authorization already in progress'), 'zh-CN', 'cn'),
+    ).toBe('Apple 授权正在进行中，请稍候再试');
+    expect(
+      formatNativeAuthErrorMessage(new Error('Apple authorization already in progress'), 'en', 'global'),
+    ).toBe('Apple sign-in is already in progress. Please wait a moment.');
+    expect(
+      formatNativeAuthErrorMessage(new Error('Apple authorization timed out'), 'zh-CN', 'cn'),
+    ).toBe('Apple 授权已超时，请重试或改用验证码登录');
+    expect(
+      formatNativeAuthErrorMessage(new Error('Apple authorization timed out'), 'en', 'global'),
+    ).toBe('Apple sign-in timed out. Please try again.');
+  });
+
+  it('persists keyboard-open OTP taps and dismisses keyboard on submit/provider actions', async () => {
+    const bunFile = (
+      globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }
+    ).Bun.file;
+    const readRepoFile = (relPath: string) =>
+      bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
+    const [sheetSrc, authLoginSrc] = await Promise.all([
+      readRepoFile('src/components/ui/BottomSheetModal.tsx'),
+      readRepoFile('src/components/ui/AuthLoginSheet.tsx'),
+    ]);
+
+    expect(sheetSrc).toContain("keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';");
+    expect(sheetSrc).toContain("const keyboardShouldPersistTaps = props.keyboardShouldPersistTaps ?? 'handled';");
+    expect(sheetSrc).toContain('keyboardShouldPersistTaps={keyboardShouldPersistTaps}');
+
+    expect(authLoginSrc).toContain('keyboardShouldPersistTaps="always"');
+    expect(authLoginSrc.match(/hitSlop=\{CODE_BTN_HIT_SLOP\}/g)).toHaveLength(2);
+    expect(authLoginSrc).toMatch(/const executeOtpSubmit = async \(\) => \{\s*Keyboard\.dismiss\(\);/);
+    expect(authLoginSrc).toMatch(
+      /const executeProviderLogin = async \(providerId: AuthIconProviderId\) => \{\s*Keyboard\.dismiss\(\);/,
+    );
+    expect(authLoginSrc).not.toMatch(/const executeSendCode = async \(\) => \{\s*Keyboard\.dismiss\(\);/);
+  });
 });

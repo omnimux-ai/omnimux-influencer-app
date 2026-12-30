@@ -274,8 +274,8 @@ export const NATIVE_AUTH_ERROR_MAP_ZH: readonly (readonly [string, string])[] = 
   ['missing wechat authorization code', '未获取到微信授权凭据，请重试'],
   ['missing wechat authorization state', '微信登录安全校验异常，请重试'],
   ['wechat authorization failed', '微信授权失败，请稍后重试'],
-  ['authorizationerror error 1000', '当前设备暂不可用 Apple 登录，请检查本机 Apple 账户设置或改用验证码登录'],
-  ['authorizationerror error 1004', 'Apple 登录请求失败，请检查网络后重试'],
+  ['apple authorization already in progress', 'Apple 授权正在进行中，请稍候再试'],
+  ['apple authorization timed out', 'Apple 授权已超时，请重试或改用验证码登录'],
   ['http_404', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
   ['http_501', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
   ['invalid url', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
@@ -309,8 +309,8 @@ const NATIVE_AUTH_ERROR_MAP_EN: readonly (readonly [string, string])[] = [
   ['apple identity token', 'Could not verify your Apple sign-in. Please try again.'],
   ['google id token', 'Could not verify your Google sign-in. Please try again.'],
   ['invalid nonce', 'Sign-in session expired. Please try again.'],
-  ['authorizationerror error 1000', 'Apple sign-in is unavailable on this device. Check your Apple Account settings or use Google or email.'],
-  ['authorizationerror error 1004', 'Apple sign-in request failed. Check your connection and try again.'],
+  ['apple authorization already in progress', 'Apple sign-in is already in progress. Please wait a moment.'],
+  ['apple authorization timed out', 'Apple sign-in timed out. Please try again.'],
   ['http_404', 'This sign-in method is not enabled yet. Please use Apple or browser sign-in.'],
   ['http_501', 'This sign-in method is not enabled yet. Please use Apple or browser sign-in.'],
   ['invalid url', 'This sign-in method is not enabled yet. Please use Apple or browser sign-in.'],
@@ -417,6 +417,11 @@ const NATIVE_AUTH_ERROR_OVERRIDES_ZH_NO_BROWSER: Readonly<Record<string, string>
   'invalid url': '当前登录方式暂未开放，请改用手机号验证码、Apple 或微信登录',
 };
 
+const APPLE_AUTH_ERROR_1000_RE = /authorizationerror[^\n\d]{0,20}1000(?!\d)/i;
+const APPLE_AUTH_ERROR_1004_RE = /authorizationerror[^\n\d]{0,20}1004(?!\d)/i;
+const APPLE_AUTH_ERROR_OTHER_RE = /authorizationerror[^\n\d]{0,20}(1002|1003|1005)(?!\d)/i;
+const APPLE_AUTH_ERROR_DOMAIN_RE = /com\.apple\.authenticationservices\.authorizationerror/i;
+
 export function formatNativeAuthErrorMessage(
   err: unknown,
   locale: AppLocale = 'zh-CN',
@@ -436,6 +441,24 @@ export function formatNativeAuthErrorMessage(
       : '';
 
   const haystack = `${rawMessage}\n${code}`.toLowerCase();
+  if (APPLE_AUTH_ERROR_1000_RE.test(haystack)) {
+    if (locale === 'en') {
+      return edition === 'cn'
+        ? 'Apple sign-in is unavailable on this device. Check your Apple Account settings or use SMS or WeChat.'
+        : 'Apple sign-in is unavailable on this device. Check your Apple Account settings or use Google or email.';
+    }
+    return '当前设备暂不可用 Apple 登录，请检查本机 Apple 账户设置或改用验证码登录';
+  }
+  if (APPLE_AUTH_ERROR_1004_RE.test(haystack)) {
+    return locale === 'en'
+      ? 'Apple sign-in request failed. Check your connection and try again.'
+      : 'Apple 登录请求失败，请检查网络后重试';
+  }
+  if (APPLE_AUTH_ERROR_OTHER_RE.test(haystack) || APPLE_AUTH_ERROR_DOMAIN_RE.test(haystack)) {
+    return locale === 'en'
+      ? 'Apple sign-in failed. Please try again.'
+      : 'Apple 登录失败，请稍后重试';
+  }
   const supportsBrowser = getEditionCapabilitiesFor(edition).supportsBrowserLogin;
   const table = locale === 'en' ? NATIVE_AUTH_ERROR_MAP_EN : NATIVE_AUTH_ERROR_MAP_ZH;
   for (const [needle, localized] of table) {
