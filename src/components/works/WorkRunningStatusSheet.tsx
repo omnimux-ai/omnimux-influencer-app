@@ -49,7 +49,8 @@ export function WorkRunningStatusSheet({
   const statusLabel = task ? formatActiveTaskStatusLabel(task, { locale }) : '';
   const localizedTitle = task ? localizeTaskTitle(task.title, locale) : '';
   const elapsedSec = task ? computeTaskElapsedSec(task.created_at, nowMs) : null;
-  const expectedRange = task ? getTaskExpectedDurationRange(task, locale) : null;
+  const expectedRange =
+    task && task.status !== 'reconciling' ? getTaskExpectedDurationRange(task, locale) : null;
 
   const handleRefresh = async () => {
     if (refreshing || !canRefresh) return;

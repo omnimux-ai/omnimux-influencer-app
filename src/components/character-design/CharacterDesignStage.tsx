@@ -8,7 +8,15 @@ import {
   Upload,
   X,
 } from 'lucide-react-native';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import {
   getCharacterDesignOverviewAsset,
   isCharacterDesignBundledSource,
@@ -33,8 +41,13 @@ import {
   type CharacterDesignOption,
   type CharacterDesignTaxonomy,
 } from '@/domain/influencer/character-design-taxonomy';
+import {
+  computeCharacterOverviewBoardSize,
+  type CharacterOverviewSize,
+} from '@/domain/influencer/character-design-layout';
 import type { CharacterDesignDraftState } from '@/domain/influencer/character-design-state';
 import type { InfluencerTask } from '@/domain/influencer/types';
+import { formatActiveTaskStatusLabel } from '@/domain/influencer/work-preview';
 import type { useT } from '@/i18n';
 import { COLORS } from '@/theme/tokens';
 import type { useThemeAccent } from '@/theme/use-theme-accent';
@@ -123,6 +136,20 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     onBackToEdit,
     onGenerateMultiview,
   } = props;
+
+  const [overviewSlotSize, setOverviewSlotSize] = useState<CharacterOverviewSize>({
+    width: 0,
+    height: 0,
+  });
+  const handleOverviewSlotLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextWidth = Math.round(event.nativeEvent.layout.width);
+    const nextHeight = Math.round(event.nativeEvent.layout.height);
+    setOverviewSlotSize((curr) =>
+      curr.width === nextWidth && curr.height === nextHeight
+        ? curr
+        : { width: nextWidth, height: nextHeight },
+    );
+  }, []);
 
   if (isResultMode && activeTask) {
     if (resultView === 'multiview') {
@@ -458,6 +485,17 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     Boolean(draft.refPhoto) ||
     Object.keys(draft.locks).length > 0;
   const progressValue = Math.max(0, Math.min(100, Math.round(activeTask?.progress ?? 0)));
+  const isReconciling = Boolean(activeTask && activeTask.status === 'reconciling');
+  const generatingTitle = activeTask
+    ? formatActiveTaskStatusLabel(activeTask, { locale })
+    : t('charDesign.generatingProgress', { progress: progressValue });
+  const isPortraitOverview = isCnDomestic || isCatTier;
+  const overviewBoardSize = computeCharacterOverviewBoardSize({
+    slotWidth: overviewSlotSize.width,
+    slotHeight: overviewSlotSize.height,
+    orientation: isPortraitOverview ? 'portrait' : 'landscape',
+  });
+  const hasMeasuredBoard = overviewBoardSize.width > 0 && overviewBoardSize.height > 0;
   const picksRowNode =
     visualPicks.length > 0 ? (
       <View style={styles.overviewPicksRow}>
@@ -501,37 +539,47 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
           contentPosition="top"
           cachePolicy="disk"
         />
-      ) : isCnDomestic || isCatTier ? (
+      ) : isPortraitOverview ? (
         <View style={styles.overviewCanvasPortrait}>
-          <View style={styles.overviewBoardSlot}>
-            <View style={styles.overviewBoardPortrait}>
-              <AmbientMediaImage
-                source={overviewSource}
-                accessibilityLabel={t('charDesign.title')}
-                fit="cover"
-                contentPosition="top"
-                loadingPlaceholder="none"
-                transition={0}
-                priority="high"
-              />
-              <View pointerEvents="none" style={styles.overviewBoardEdge} />
+          <View style={styles.overviewBoardSlot} onLayout={handleOverviewSlotLayout}>
+            <View style={styles.overviewBoardAnchor}>
+              {hasMeasuredBoard ? (
+                <View style={[styles.overviewBoardPortrait, overviewBoardSize]}>
+                  <AmbientMediaImage
+                    source={overviewSource}
+                    accessibilityLabel={t('charDesign.title')}
+                    fit="cover"
+                    contentPosition="top"
+                    loadingPlaceholder="none"
+                    transition={0}
+                    priority="high"
+                  />
+                  <View pointerEvents="none" style={styles.overviewBoardEdge} />
+                </View>
+              ) : null}
             </View>
           </View>
           {picksRowNode}
         </View>
       ) : (
         <View style={styles.overviewCanvas}>
-          <View style={styles.overviewBoard}>
-            <AmbientMediaImage
-              source={overviewSource}
-              accessibilityLabel={t('charDesign.title')}
-              fit="cover"
-              contentPosition="top"
-              loadingPlaceholder="none"
-              transition={0}
-              priority="high"
-            />
-            <View pointerEvents="none" style={styles.overviewBoardEdge} />
+          <View style={styles.overviewBoardSlot} onLayout={handleOverviewSlotLayout}>
+            <View style={styles.overviewBoardAnchor}>
+              {hasMeasuredBoard ? (
+                <View style={[styles.overviewBoard, overviewBoardSize]}>
+                  <AmbientMediaImage
+                    source={overviewSource}
+                    accessibilityLabel={t('charDesign.title')}
+                    fit="cover"
+                    contentPosition="top"
+                    loadingPlaceholder="none"
+                    transition={0}
+                    priority="high"
+                  />
+                  <View pointerEvents="none" style={styles.overviewBoardEdge} />
+                </View>
+              ) : null}
+            </View>
           </View>
           {picksRowNode}
         </View>
@@ -700,9 +748,7 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
 
       {isGenerating ? (
         <View style={styles.generatingOverlay}>
-          <Text style={styles.generatingTitle}>
-            {t('charDesign.generatingProgress', { progress: progressValue })}
-          </Text>
+          <Text style={styles.generatingTitle}>{generatingTitle}</Text>
           <View style={styles.progressTrack}>
             <View
               style={[
@@ -711,6 +757,21 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
               ]}
             />
           </View>
+          {isReconciling ? (
+            <>
+              <Text style={styles.reconcilingHint}>{t('charDesign.reconcilingHint')}</Text>
+              <View style={styles.errorBtnRow}>
+                <SpringPressable
+                  accessibilityRole="button"
+                  haptic
+                  onPress={onBackToEdit}
+                  style={styles.errorPillBtn}
+                >
+                  <Text style={styles.errorPillText}>{t('charDesign.backToEdit')}</Text>
+                </SpringPressable>
+              </View>
+            </>
+          ) : null}
         </View>
       ) : null}
 

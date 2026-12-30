@@ -1158,6 +1158,7 @@ export const ZH_CN_MESSAGES = {
   'charDesign.serviceUnavailable': '云端角色设计暂未开启',
   'charDesign.refUnavailable': '当前暂不支持参考图生成，请移除参考图后重试',
   'charDesign.generatingProgress': '生成中 {{progress}}%',
+  'charDesign.reconcilingHint': '提交结果核对中，不会重复扣费或自动重发，可先返回修改或稍后在作品页查看',
   'charDesign.generateFailed': '角色生成失败，请重试',
   'charDesign.backToEdit': '返回修改',
   'charDesign.resultSingle': '定妆成片',
