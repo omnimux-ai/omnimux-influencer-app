@@ -989,6 +989,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'store.auth.iapPending': 'Purchase is awaiting approval and will apply automatically',
   'store.auth.iapIncomplete': 'Purchase did not complete. Please retry.',
   'store.auth.iapVerifyFailed': 'Could not verify purchase. Please retry.',
+  'store.auth.iapBackgroundVerifyFailed': 'Pending Apple purchase could not be verified. Open Plans and tap Restore Purchases.',
   'store.auth.restoreMockHint': 'Demo mode does not require restore',
   'store.auth.restoreDeviceOnly': 'Restore purchases on an iOS device or TestFlight build',
   'store.auth.restoreFailed': 'Could not restore purchases. Please retry.',
@@ -1105,6 +1106,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'store.wb.deletedWork': 'Creation deleted',
   'store.wb.mvDeleteBlocked': '360° view is still generating. Try again when ready.',
   'store.wb.mvAutoTriggered': 'Started 360° studio view generation',
+  'store.wb.mvAutoFailed': 'Could not start 360° view automatically. Retry from Works.',
   'store.wb.syncFailed': 'Could not sync creations. Pull to retry.',
   'store.wb.loadMoreFailed': 'Could not load more items. Please retry.',
 

@@ -4,6 +4,7 @@ import { getApiBaseUrl, getAppEdition, getPublicAssetMarket, type DataMode } fro
 import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import { tActive } from '@/i18n/translate';
 import { isSessionExpiredError, requiresLoginForAction } from '@/domain/influencer/auth-gate';
+import { summarizeDiagnosticError } from '@/domain/influencer/error-observability';
 import { isLiveAccountScope, type IdentityStorageScope } from '@/domain/influencer/identity-scope';
 import { normalizeGatewayTask, prependTaskToWorks, resolvePreferredVideoResolution } from '@/domain/influencer/live-adapters';
 import { LOCAL_WORK_TASK_PREFIX, buildLocalImportedWorkTask, extractDirectVideoTitleFromUrl, isLocalImportedTask, resolveNextWorksFilterAfterImport, sanitizeImportedWorkTitle } from '@/domain/influencer/local-works';
@@ -120,7 +121,12 @@ export function createRemakeSlice(
             },
           });
         })
-        .catch(() => undefined);
+        .catch((err) => {
+          console.warn(
+            '[remake] background video normalization failed',
+            summarizeDiagnosticError(err),
+          );
+        });
     }
   },
 
@@ -161,7 +167,12 @@ export function createRemakeSlice(
             },
           });
         })
-        .catch(() => undefined);
+        .catch((err) => {
+          console.warn(
+            '[remake] background video normalization failed',
+            summarizeDiagnosticError(err),
+          );
+        });
     }
   },
 
@@ -522,7 +533,12 @@ export function createRemakeSlice(
     let probeMap: Record<string, GatewayFileStatusEntry>;
     try {
       probeMap = await gatewayApi.checkFilesStatus(activeToken, fileIds);
-    } catch {
+    } catch (err) {
+      wbRuntime.lastCloudFileProbeAt = 0;
+      console.warn('[remake] probeRemakeCloudFiles failed', {
+        fileCount: fileIds.length,
+        ...summarizeDiagnosticError(err),
+      });
       return;
     }
     const latestAuth = useAuthStore.getState();

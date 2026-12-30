@@ -987,6 +987,7 @@ export const ZH_CN_MESSAGES = {
   'store.auth.iapPending': '订单等待系统确认，完成后将自动到账',
   'store.auth.iapIncomplete': '交易未完成，请稍后重试',
   'store.auth.iapVerifyFailed': '内购核验失败，请稍后重试',
+  'store.auth.iapBackgroundVerifyFailed': '有待核验的苹果内购订单，请在会员页点击「恢复购买」重试',
   'store.auth.restoreMockHint': '当前为演示模式，无需恢复购买',
   'store.auth.restoreDeviceOnly': '请在 iOS 真机或 TestFlight 中恢复购买',
   'store.auth.restoreFailed': '恢复购买失败，请稍后重试',
@@ -1103,6 +1104,7 @@ export const ZH_CN_MESSAGES = {
   'store.wb.deletedWork': '已删除作品',
   'store.wb.mvDeleteBlocked': '定妆图生成中，完成后再删除',
   'store.wb.mvAutoTriggered': '已自动触发 360° 定妆图生成',
+  'store.wb.mvAutoFailed': '360° 定妆图自动发起失败，可在作品页手动重试',
   'store.wb.syncFailed': '作品同步失败，请下拉或点击重试',
   'store.wb.loadMoreFailed': '加载更多失败，请重试',
 

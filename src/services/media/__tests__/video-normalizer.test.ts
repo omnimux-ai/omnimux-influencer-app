@@ -455,4 +455,34 @@ describe('video-normalizer service', () => {
     expect(swiftSource).toMatch(/^\s*internal\s+final\s+class\s+NormalizationCancelToken\b/m);
     expect(swiftSource).not.toMatch(/^\s*private\s+final\s+class\s+NormalizationCancelToken\b/m);
   });
+
+  it('returns inspect_error and logs redacted warning when inspectVideo throws', async () => {
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      const throwingRuntime = makeRuntime({
+        inspect: async () => {
+          throw new Error('AVErrorSandboxExtensionDenied token=secret_abc');
+        },
+      });
+      const result = await inspectLocalVideoGatewayCompliance(
+        'file:///photos/clip.mov',
+        throwingRuntime,
+      );
+      expect(result).toEqual({
+        compliant: false,
+        reason: 'inspect_error',
+      });
+      expect(warnings).toHaveLength(1);
+      const serialized = JSON.stringify(warnings[0]);
+      expect(serialized).toContain('AVErrorSandboxExtensionDenied');
+      expect(serialized).toContain('token=[REDACTED]');
+      expect(serialized).not.toContain('secret_abc');
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });

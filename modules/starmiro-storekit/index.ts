@@ -103,7 +103,11 @@ export const StarmiroStoreKit = {
         mod as unknown as ConstructorParameters<typeof EventEmitter>[0],
       );
       return emitter.addListener('onTransactionUpdate', listener);
-    } catch {
+    } catch (error) {
+      console.warn(
+        '[starmiro-storekit] failed to attach onTransactionUpdate listener',
+        error instanceof Error ? error.message : String(error),
+      );
       return null;
     }
   },

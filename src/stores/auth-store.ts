@@ -44,6 +44,11 @@ import {
   type NativeAuthLoginOutcome,
 } from '@/domain/influencer/auth-gate';
 import {
+  resolveBillingRefreshOutcome,
+  resolvePurchaseAppAccountToken,
+  summarizeDiagnosticError,
+} from '@/domain/influencer/error-observability';
+import {
   evaluateBootstrapScopeMigration,
   isLegacyUnscopedAccountKey,
   normalizeAccountOrigin,
@@ -110,6 +115,7 @@ const pendingEarlyStoreKitTxs = new Map<
   { transactionId: string; jwsRepresentation: string }
 >();
 const inFlightStoreKitTxIds = new Set<string>();
+const reportedFailedStoreKitTxIds = new Set<string>();
 let sessionPreHydrateFn:
   | ((
       mode: DataMode,
@@ -153,6 +159,7 @@ interface AuthState {
   billingError: string | null;
   storeKitPrices: Record<string, LocalizedStorePrice>;
   storeKitPricesStatus: 'idle' | 'loading' | 'ready' | 'error';
+  storeKitPricesError: string | null;
   onboardingGuideDismissed: boolean;
   loginGateOpen: boolean;
   loginGateReason: LoginGateReason;
@@ -282,21 +289,42 @@ async function fetchOptionalAppBilling(
 ): Promise<{
   catalog: AppBillingCatalog | null;
   me: AppBillingMe | null;
+  catalogError?: unknown;
+  meError?: unknown;
 }> {
   if (opts?.cachedCatalog) {
-    const me = await gatewayApi.fetchBillingMe(token).catch(() => null);
-    return {
-      catalog: opts.cachedCatalog,
-      me,
-    };
+    try {
+      const me = await gatewayApi.fetchBillingMe(token);
+      return {
+        catalog: opts.cachedCatalog,
+        me,
+      };
+    } catch (meError) {
+      console.warn('[auth-billing] fetchBillingMe failed', summarizeDiagnosticError(meError));
+      return {
+        catalog: opts.cachedCatalog,
+        me: null,
+        meError,
+      };
+    }
   }
   const [catRes, meRes] = await Promise.allSettled([
     gatewayApi.fetchBillingCatalog(token),
     gatewayApi.fetchBillingMe(token),
   ]);
+  const catalogError = catRes.status === 'rejected' ? catRes.reason : undefined;
+  const meError = meRes.status === 'rejected' ? meRes.reason : undefined;
+  if (catalogError !== undefined) {
+    console.warn('[auth-billing] fetchBillingCatalog failed', summarizeDiagnosticError(catalogError));
+  }
+  if (meError !== undefined) {
+    console.warn('[auth-billing] fetchBillingMe failed', summarizeDiagnosticError(meError));
+  }
   return {
     catalog: catRes.status === 'fulfilled' ? catRes.value : null,
     me: meRes.status === 'fulfilled' ? meRes.value : null,
+    ...(catalogError !== undefined ? { catalogError } : {}),
+    ...(meError !== undefined ? { meError } : {}),
   };
 }
 
@@ -396,6 +424,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   billingError: null,
   storeKitPrices: {},
   storeKitPricesStatus: 'idle',
+  storeKitPricesError: null,
   onboardingGuideDismissed: false,
   loginGateOpen: false,
   loginGateReason: 'generate',
@@ -610,6 +639,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billingError: null,
         storeKitPrices: {},
         storeKitPricesStatus: 'idle',
+        storeKitPricesError: null,
         onboardingGuideDismissed: false,
         bootstrapError: null,
         loginBusy: false,
@@ -644,6 +674,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billingError: null,
         storeKitPrices: {},
         storeKitPricesStatus: 'idle',
+        storeKitPricesError: null,
         onboardingGuideDismissed: false,
         bootstrapError: null,
         loginBusy: false,
@@ -688,6 +719,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     authStateEpoch += 1;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
+    reportedFailedStoreKitTxIds.clear();
     await clearStoredToken();
     clearAppQueryCache();
     set({
@@ -1528,6 +1560,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
     pendingEarlyStoreKitTxs.clear();
+    reportedFailedStoreKitTxIds.clear();
     if (mode === 'live' && currentToken) {
       void revokeMobileAuthToken(currentToken);
     }
@@ -1656,10 +1689,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billing.catalog ?? get().billingCatalog,
         billing.me ?? get().billingMe,
       );
+      const refreshOutcome = resolveBillingRefreshOutcome({
+        catalog: billing.catalog,
+        me: billing.me,
+        catalogError: billing.catalogError,
+        meError: billing.meError,
+        fallbackErrorMessage: tActive('store.auth.billingSyncFailed'),
+      });
       const updates: Partial<AuthState> = {
         billingCatalog: nextCatalog,
         billingMe: billing.me ?? get().billingMe,
-        billingError: null,
+        billingError: refreshOutcome.ok ? null : refreshOutcome.errorMessage,
       };
       if (billing.me?.enabled) {
         updates.rawQuota = billing.me.balances.total_available_quota;
@@ -1684,9 +1724,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       inFlightStoreKitPromise = null;
       if (
         get().storeKitPricesStatus !== 'idle' ||
-        Object.keys(get().storeKitPrices).length > 0
+        Object.keys(get().storeKitPrices).length > 0 ||
+        get().storeKitPricesError !== null
       ) {
-        set({ storeKitPrices: {}, storeKitPricesStatus: 'idle' });
+        set({ storeKitPrices: {}, storeKitPricesStatus: 'idle', storeKitPricesError: null });
       }
       return;
     }
@@ -1725,12 +1766,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         }
         const indexed = indexStoreKitProducts(fetched);
         lastSyncedStoreKitKey = cacheKey;
-        set({ storeKitPrices: indexed, storeKitPricesStatus: 'ready' });
-      } catch {
+        set({ storeKitPrices: indexed, storeKitPricesStatus: 'ready', storeKitPricesError: null });
+      } catch (error) {
+        const diag = summarizeDiagnosticError(error);
+        console.warn('[auth-billing] syncStoreKitPrices failed', diag);
         if (reqEpoch !== storeKitFetchEpoch || get().dataMode !== 'live') {
           return;
         }
-        set({ storeKitPricesStatus: 'error' });
+        set({ storeKitPricesStatus: 'error', storeKitPricesError: diag.message });
       } finally {
         if (reqEpoch === storeKitFetchEpoch) {
           inFlightStoreKitKey = null;
@@ -1871,14 +1914,34 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       let appToken = state.billingMe?.app_account_token?.trim() ?? '';
       if (!appToken) {
-        const freshMe = await gatewayApi.fetchBillingMe(state.token).catch(() => null);
-        if (freshMe) {
-          set({
-            billingMe: freshMe,
-            billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, freshMe),
-          });
-          appToken = freshMe.app_account_token?.trim() ?? '';
+        let refreshedToken: string | null = null;
+        let refreshError: unknown;
+        try {
+          const freshMe = await gatewayApi.fetchBillingMe(state.token);
+          if (freshMe) {
+            set({
+              billingMe: freshMe,
+              billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, freshMe),
+            });
+            refreshedToken = freshMe.app_account_token?.trim() ?? '';
+          }
+        } catch (err) {
+          refreshError = err;
+          console.warn(
+            '[auth-billing] app_account_token refresh failed before purchase',
+            summarizeDiagnosticError(err),
+          );
         }
+        const tokenRes = resolvePurchaseAppAccountToken({
+          cachedToken: appToken,
+          refreshedToken,
+          refreshError,
+          fallbackErrorMessage: tActive('store.auth.billingSyncFailed'),
+        });
+        if (!tokenRes.ok) {
+          throw new Error(tokenRes.errorMessage);
+        }
+        appToken = tokenRes.appAccountToken;
       }
       const tx = await StarmiroStoreKit.purchase(product.apple_product_id, appToken);
       if (tx.status === 'cancelled') {
@@ -1957,7 +2020,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const res = await gatewayApi.restoreApplePurchases(state.token, jwsList);
       const finishIds = selectRestoreTransactionIdsToFinish(submittedItems, res);
       for (const txId of finishIds) {
-        await StarmiroStoreKit.finishTransaction(txId).catch(() => undefined);
+        try {
+          const finished = await StarmiroStoreKit.finishTransaction(txId);
+          if (!finished) {
+            console.warn('[auth-billing] restorePurchases finishTransaction returned false', {
+              transactionId: txId,
+            });
+          }
+        } catch (finishErr) {
+          console.warn('[auth-billing] restorePurchases finishTransaction failed', {
+            transactionId: txId,
+            ...summarizeDiagnosticError(finishErr),
+          });
+        }
       }
       const feedback = formatRestorePurchasesFeedback(res, getActiveLocaleSnapshot());
       set({
@@ -1999,8 +2074,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           });
         }
       }
-    } catch {
-      // Best-effort drain; StoreKit keeps unfinished items for the next launch.
+    } catch (error) {
+      const diag = summarizeDiagnosticError(error);
+      console.warn('[auth-billing] drainUnfinishedStoreKitTransactions failed', diag);
+      set({ billingError: diag.message || tActive('store.auth.billingSyncFailed') });
     }
     for (const item of queue.values()) {
       await get().handleStoreKitTransactionUpdate(item.jwsRepresentation, item.transactionId);
@@ -2023,17 +2100,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const verified = await gatewayApi.verifyAppleTransaction(token, jwsRepresentation);
       await StarmiroStoreKit.finishTransaction(transactionId);
       const nextQuota = verified.billing.balances.total_available_quota;
+      reportedFailedStoreKitTxIds.delete(transactionId);
       set({
         billingMe: verified.billing,
         billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, verified.billing),
         rawQuota: nextQuota,
         credits: verified.billing.balances.total_available_credits,
+        billingError: null,
       });
       if (nextQuota > prevQuota) {
         useToastStore.getState().show(tActive('store.auth.balanceUpdated'), 'success');
       }
-    } catch {
-      // Leave transaction unfinished so StoreKit retries on next launch.
+    } catch (error) {
+      const diag = summarizeDiagnosticError(error);
+      console.warn('[auth-billing] handleStoreKitTransactionUpdate failed', {
+        transactionId,
+        ...diag,
+      });
+      set({ billingError: diag.message || tActive('store.auth.iapVerifyFailed') });
+      if (!reportedFailedStoreKitTxIds.has(transactionId)) {
+        reportedFailedStoreKitTxIds.add(transactionId);
+        useToastStore.getState().show(tActive('store.auth.iapBackgroundVerifyFailed'), 'error');
+      }
     } finally {
       inFlightStoreKitTxIds.delete(transactionId);
     }
