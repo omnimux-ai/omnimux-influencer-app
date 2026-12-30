@@ -103,19 +103,23 @@ export function StylingRetouchCloudPickTray(p: StylingRetouchCloudPickTrayProps)
                               void Haptics.selectionAsync().catch(() => undefined);
                               setRetouchCloudPropFilter(cat.id as FemalePropCategoryId);
                             }}
-                            style={[
-                              styles.subChip,
-                              picked && { backgroundColor: accent.container },
-                            ]}
+                            style={styles.subChip}
                           >
-                            <Text
+                            <View
                               style={[
-                                styles.subChipText,
-                                picked && { color: accent.onContainer, fontWeight: '600' },
+                                styles.subChipPill,
+                                picked && { backgroundColor: accent.container },
                               ]}
                             >
-                              {getCloudSubcategoryLabelLocalized(cat.id, cat.labelZh, locale)}
-                            </Text>
+                              <Text
+                                style={[
+                                  styles.subChipText,
+                                  picked && { color: accent.onContainer, fontWeight: '600' },
+                                ]}
+                              >
+                                {getCloudSubcategoryLabelLocalized(cat.id, cat.labelZh, locale)}
+                              </Text>
+                            </View>
                           </Pressable>
                         );
                       })}

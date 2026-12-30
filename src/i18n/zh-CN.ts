@@ -916,7 +916,6 @@ export const ZH_CN_MESSAGES = {
   'styling.closeGuideA11y': '关闭引导提示',
   'styling.cloudAssetsTitle': '云端素材',
   'styling.clearDimA11y': '清除{{label}}',
-  'styling.clearShort': '清除',
   'styling.shuffleBatchA11y': '换一批',
   'styling.unlockItemA11y': '解除锁定',
   'styling.lockItemA11y': '锁定当前项',

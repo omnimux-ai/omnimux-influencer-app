@@ -465,43 +465,38 @@ export const stylingWorkbenchStyles = StyleSheet.create({
     transform: [{ scale: 0.96 }],
   },
   templateTray: {
-    paddingTop: 12,
+    paddingTop: 6,
     paddingBottom: 6,
-    gap: 6,
+    gap: 2,
   },
   panelHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    gap: 8,
+    paddingHorizontal: 10,
+    gap: 6,
   },
   panelHeadFlushRight: {
     paddingRight: 0,
   },
   clearCatBtn: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingLeft: 12,
-    paddingRight: 14,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceControl,
-    flexDirection: 'row',
+    width: 36,
+    height: TOUCH_TARGET_MIN,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
     flexShrink: 0,
   },
+  clearCatPill: {
+    width: 32,
+    height: 32,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   clearCatBtnDisabled: {
-    opacity: 0.42,
+    opacity: 0.38,
     backgroundColor: COLORS.surfaceSoft,
-  },
-  clearCatBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  clearCatBtnTextDisabled: {
-    color: COLORS.textSecondary,
   },
   presetFilterScroll: {
     flex: 1,
@@ -515,11 +510,17 @@ export const stylingWorkbenchStyles = StyleSheet.create({
   panelTools: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
   },
   miniToolBtn: {
-    width: TOUCH_TARGET_MIN,
+    width: 36,
     height: TOUCH_TARGET_MIN,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniToolPill: {
+    width: 32,
+    height: 32,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
@@ -532,6 +533,7 @@ export const stylingWorkbenchStyles = StyleSheet.create({
   subStrip: {
     paddingHorizontal: 12,
     gap: 6,
+    alignItems: 'center',
   },
   makeupIntensityBar: {
     flexDirection: 'row',
@@ -553,6 +555,10 @@ export const stylingWorkbenchStyles = StyleSheet.create({
   makeupIntensityChip: {
     flex: 1,
     minHeight: TOUCH_TARGET_MIN,
+    justifyContent: 'center',
+  },
+  makeupIntensityPill: {
+    height: 30,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
@@ -566,19 +572,22 @@ export const stylingWorkbenchStyles = StyleSheet.create({
   },
   subChip: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subChipPill: {
+    height: 32,
+    paddingHorizontal: 10,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 4,
   },
   quickTextChip: {
     minWidth: TOUCH_TARGET_MIN,
-    minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
     alignSelf: 'center',
-    justifyContent: 'center',
   },
   subChipText: {
     fontSize: 12,

@@ -571,7 +571,10 @@ describe('CN domestic character design payload & pricing compiler', () => {
     expect(stageSrc).toContain('<Text style={styles.selectedMoreText}>{totalSelectedCount}</Text>');
     expect(stageSrc).toContain("t('charDesign.selectedCount', { count: totalSelectedCount })");
     expect(stageStylesSrc).toMatch(/selectedMoreBtn:\s*\{[^}]*minWidth:\s*TOUCH_TARGET_MIN/);
-    expect(stageStylesSrc).toMatch(/clearBtn:\s*\{[^}]*width:\s*TOUCH_TARGET_MIN[^}]*height:\s*TOUCH_TARGET_MIN/);
+    expect(stageStylesSrc).toMatch(/dockIconBtn:\s*\{[^}]*height:\s*TOUCH_TARGET_MIN/);
+    expect(stageStylesSrc).toMatch(/dockIconPill:\s*\{[^}]*width:\s*32,\s*height:\s*32/);
+    expect(stageStylesSrc).toMatch(/subcatChip:\s*\{[^}]*minHeight:\s*TOUCH_TARGET_MIN/);
+    expect(stageStylesSrc).toMatch(/subcatChipPill:\s*\{[^}]*height:\s*32/);
     expect(stageStylesSrc).toMatch(/bottomDock:\s*\{[^}]*\.\.\.SQUIRCLE[^}]*borderTopLeftRadius:\s*RADII\.sheet[^}]*borderTopRightRadius:\s*RADII\.sheet[^}]*overflow:\s*'hidden'/);
     expect(stageStylesSrc).not.toContain('clearBtnText:');
     expect(stageStylesSrc).not.toContain('subcatRail:');

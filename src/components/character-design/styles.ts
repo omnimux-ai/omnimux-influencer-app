@@ -337,16 +337,16 @@ export const characterDesignStyles = StyleSheet.create({
     overflow: 'hidden',
   },
   optionTray: {
-    paddingTop: 12,
+    paddingTop: 6,
     paddingBottom: 8,
-    gap: 8,
+    gap: 4,
   },
   panelHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    gap: 8,
+    paddingHorizontal: 10,
+    gap: 6,
   },
   panelHeadLeft: {
     flex: 1,
@@ -366,16 +366,24 @@ export const characterDesignStyles = StyleSheet.create({
     color: COLORS.textMuted,
     fontVariant: ['tabular-nums'],
   },
-  clearBtn: {
-    width: TOUCH_TARGET_MIN,
+  dockIconBtn: {
+    width: 36,
     height: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  clearBtnDisabled: {
+  dockIconPill: {
+    width: 32,
+    height: 32,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  dockIconPillDisabled: {
     opacity: 0.38,
     backgroundColor: COLORS.surfaceSoft,
   },
@@ -843,7 +851,12 @@ export const characterDesignStyles = StyleSheet.create({
   },
   subcatChip: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subcatChipPill: {
+    height: 32,
+    paddingHorizontal: 10,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
