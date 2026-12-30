@@ -1360,4 +1360,29 @@ describe('design-system invariant helper self-tests', () => {
     expect(totalCount).toBeGreaterThanOrEqual(2);
     expect(allViolations).toEqual([]);
   });
+
+  it('unifies filter chips and compact dock/drawer pills to 32pt visual height inside 44pt touch wrappers', async () => {
+    const checks: { file: string; styleName: string; heightRe: RegExp }[] = [
+      { file: 'app/index.tsx', styleName: 'categoryPillInner', heightRe: /height:\s*32/ },
+      { file: 'src/components/remake/RemakeStyleDock.tsx', styleName: 'drawerIconPill', heightRe: /height:\s*32/ },
+      { file: 'src/components/remake/RecentProjectPickerSheet.tsx', styleName: 'primaryTabPill', heightRe: /height:\s*32/ },
+      { file: 'src/components/identity/RetouchComposer.tsx', styleName: 'suggestionChipPill', heightRe: /height:\s*32/ },
+      { file: 'app/search.tsx', styleName: 'recentChipPill', heightRe: /height:\s*32/ },
+      { file: 'app/upscale-image.tsx', styleName: 'compactChipPill', heightRe: /height:\s*32/ },
+      { file: 'app/upscale-video.tsx', styleName: 'compactChipPill', heightRe: /height:\s*32/ },
+      { file: 'app/remake.tsx', styleName: 'headChipPill', heightRe: /height:\s*32/ },
+      { file: 'src/components/identity/styling/styles.ts', styleName: 'subChipPill', heightRe: /height:\s*32/ },
+      { file: 'src/components/character-design/styles.ts', styleName: 'subcatChipPill', heightRe: /height:\s*32/ },
+    ];
+
+    for (const check of checks) {
+      const src = await readRepoText(check.file);
+      const blockRe = new RegExp(`${check.styleName}:\\s*\\{[^}]*\\}`);
+      const match = src.match(blockRe);
+      expect(match, `${check.file} missing ${check.styleName}`).not.toBeNull();
+      expect(match![0], `${check.file} ${check.styleName} should use 32pt height`).toMatch(
+        check.heightRe,
+      );
+    }
+  });
 });

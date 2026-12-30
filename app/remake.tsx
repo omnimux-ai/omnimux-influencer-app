@@ -1806,7 +1806,9 @@ export default function RemakeModalScreen() {
                     onPress={() => void useWorkbenchStore.getState().loadLiveExplore()}
                     style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
                   >
-                    <Text style={styles.headChipText}>{t('common.retry')}</Text>
+                    <View style={styles.headChipPill}>
+                      <Text style={styles.headChipText}>{t('common.retry')}</Text>
+                    </View>
                   </Pressable>
                 </>
               )}
@@ -2624,7 +2626,12 @@ const styles = StyleSheet.create({
   headChipBtn: {
     minHeight: TOUCH_TARGET_MIN,
     minWidth: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headChipPill: {
+    height: 32,
+    paddingHorizontal: 12,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',

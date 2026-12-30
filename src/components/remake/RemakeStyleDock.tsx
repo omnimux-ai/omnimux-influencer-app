@@ -437,11 +437,13 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 accessibilityLabel={t('styleDock.exitManageA11y')}
                 haptic
                 onPress={() => setManagingHistory(false)}
-                style={[styles.doneManageBtn, { backgroundColor: accent.primary }]}
+                style={styles.doneManageBtn}
               >
-                <Text style={[styles.doneManageBtnText, { color: accent.onPrimary }]}>
-                  {t('common.done')}
-                </Text>
+                <View style={[styles.doneManagePill, { backgroundColor: accent.primary }]}>
+                  <Text style={[styles.doneManageBtnText, { color: accent.onPrimary }]}>
+                    {t('common.done')}
+                  </Text>
+                </View>
               </SpringPressable>
             </>
           ) : (
@@ -449,13 +451,16 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('styleDock.cancelA11y')}
+                hitSlop={{ left: 4, right: 4 }}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => undefined);
                   onCancel();
                 }}
                 style={({ pressed }) => [styles.cancelIconBtn, pressed && styles.pressed]}
               >
-                <X size={18} color={COLORS.textPrimary} />
+                <View style={styles.drawerIconPillControl}>
+                  <X size={16} color={COLORS.textPrimary} />
+                </View>
               </Pressable>
 
               <View style={styles.drawerHeaderActions}>
@@ -463,36 +468,45 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('styleDock.refreshA11y')}
+                    hitSlop={{ left: 4, right: 4 }}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => undefined);
                       liveCatalog.refresh();
                     }}
                     style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressed]}
                   >
-                    <RefreshCw size={17} color={COLORS.textSecondary} />
+                    <View style={styles.drawerIconPill}>
+                      <RefreshCw size={15} color={COLORS.textSecondary} />
+                    </View>
                   </Pressable>
                 ) : null}
                 {props.hasStyleCustomized ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('styleDock.resetA11y')}
+                    hitSlop={{ left: 4, right: 4 }}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => undefined);
                       onReset();
                     }}
                     style={({ pressed }) => [styles.resetBtn, pressed && styles.pressed]}
                   >
-                    <RotateCcw size={17} color={COLORS.textPrimary} />
+                    <View style={styles.drawerIconPillControl}>
+                      <RotateCcw size={15} color={COLORS.textPrimary} />
+                    </View>
                   </Pressable>
                 ) : null}
                 <SpringPressable
                   accessibilityRole="button"
                   accessibilityLabel={t('styleDock.confirmA11y')}
+                  hitSlop={{ left: 4, right: 4 }}
                   haptic
                   onPress={onConfirm}
-                  style={[styles.confirmIconBtn, { backgroundColor: accent.primary }]}
+                  style={styles.confirmIconBtn}
                 >
-                  <Check size={18} color={accent.onPrimary} strokeWidth={2.5} />
+                  <View style={[styles.drawerIconPill, { backgroundColor: accent.primary }]}>
+                    <Check size={16} color={accent.onPrimary} strokeWidth={2.5} />
+                  </View>
                 </SpringPressable>
               </View>
             </>
@@ -1139,41 +1153,50 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.lg,
-    paddingBottom: SPACING.md,
+    paddingBottom: SPACING.xs,
     gap: SPACING.sm,
   },
   cancelIconBtn: {
-    width: TOUCH_TARGET_MIN,
+    width: 36,
     height: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },
   drawerHeaderActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
   },
   refreshBtn: {
-    width: TOUCH_TARGET_MIN,
+    width: 36,
     height: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   resetBtn: {
-    width: TOUCH_TARGET_MIN,
+    width: 36,
     height: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmIconBtn: {
-    width: TOUCH_TARGET_MIN,
+    width: 36,
     height: TOUCH_TARGET_MIN,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerIconPill: {
+    width: 32,
+    height: 32,
     borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerIconPillControl: {
+    width: 32,
+    height: 32,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1184,7 +1207,11 @@ const styles = StyleSheet.create({
   },
   doneManageBtn: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 18,
+    justifyContent: 'center',
+  },
+  doneManagePill: {
+    height: 32,
+    paddingHorizontal: 14,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
