@@ -30,8 +30,7 @@ import {
 } from '@/domain/influencer/styling-labels-en';
 import {
   publicStyleReferenceKey,
-  selectPublicStyleAsset,
-  toStylingPublicReference,
+  resolveCloudStylePreviewSelection,
   type PublicStyleCard,
 } from '@/domain/influencer/public-style-assets';
 import type { AppLocale } from '@/domain/influencer/app-edition';
@@ -104,29 +103,27 @@ export function buildCloudPreviewTarget(
   slot: StylingRefSlot,
   catId: string = slot,
 ): PreviewTargetState | null {
-  try {
-    const selected = selectPublicStyleAsset(
-      card.asset,
+  const resolved = resolveCloudStylePreviewSelection(card, slot);
+  if (!resolved.ok) {
+    console.warn('[StylingWorkbench] build cloud preview target failed', {
       slot,
-      card.variant ?? card.asset.defaultVariant,
-      card.title,
-    );
-    const ref = toStylingPublicReference(selected);
-    return {
       catId,
-      itemId: publicStyleReferenceKey(selected.ref),
-      title: selected.title,
-      imageSource: selected.imageUrl,
-      ...(card.asset.imageUrl && card.asset.imageUrl !== selected.imageUrl
-        ? { placeholderSource: card.asset.imageUrl }
-        : {}),
-      isContain: CLOUD_CONTAIN_SLOTS.has(slot),
-      slot,
-      cloudRef: ref,
-    };
-  } catch {
+      assetId: card.asset.id,
+      variant: card.variant ?? card.asset.defaultVariant,
+      ...resolved.diagnostic,
+    });
     return null;
   }
+  return {
+    catId,
+    itemId: resolved.itemId,
+    title: resolved.selection.title,
+    imageSource: resolved.selection.imageUrl,
+    ...(resolved.placeholderSource ? { placeholderSource: resolved.placeholderSource } : {}),
+    isContain: CLOUD_CONTAIN_SLOTS.has(slot),
+    slot,
+    cloudRef: resolved.cloudRef,
+  };
 }
 
 export function buildArtStylePreviewTarget(card: PublicStyleCard): PreviewTargetState | null {

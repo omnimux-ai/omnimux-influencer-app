@@ -1,4 +1,5 @@
 import type { AppLocale, PublicAssetMarket } from './app-edition';
+import { summarizeDiagnosticError, type DiagnosticErrorSummary } from './error-observability';
 import type { StyleDimensionId, StylingRefSlot } from './types';
 
 export const APP_PUBLIC_ASSET_MARKET: PublicAssetMarket = 'cn';
@@ -80,6 +81,19 @@ export interface PublicStyleSelection {
   width?: number;
   height?: number;
 }
+
+export type CloudStylePreviewResolution =
+  | {
+      ok: true;
+      selection: PublicStyleSelection;
+      cloudRef: import('./types').StylingReferenceInput;
+      itemId: string;
+      placeholderSource?: string;
+    }
+  | {
+      ok: false;
+      diagnostic: DiagnosticErrorSummary;
+    };
 
 export class PublicStyleCatalogError extends Error {
   constructor(message = '公共素材暂不可用，请稍后重试') {
@@ -352,6 +366,36 @@ export function toStylingPublicReference(
     variant: selection.ref.variant,
     title: selection.title,
   };
+}
+
+/** Resolves a cloud style card into preview target metadata, returning a redacted diagnostic on failure. */
+export function resolveCloudStylePreviewSelection(
+  card: PublicStyleCard,
+  slot: PublicStyleUsage,
+): CloudStylePreviewResolution {
+  try {
+    const selection = selectPublicStyleAsset(
+      card.asset,
+      slot,
+      card.variant ?? card.asset.defaultVariant,
+      card.title,
+    );
+    const cloudRef = toStylingPublicReference(selection);
+    return {
+      ok: true,
+      selection,
+      cloudRef,
+      itemId: publicStyleReferenceKey(selection.ref),
+      ...(card.asset.imageUrl && card.asset.imageUrl !== selection.imageUrl
+        ? { placeholderSource: card.asset.imageUrl }
+        : {}),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      diagnostic: summarizeDiagnosticError(err),
+    };
+  }
 }
 
 /** Checks whether a styling reference carries a pinned public asset revision, template ID, variant, and URL. */

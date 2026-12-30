@@ -1,5 +1,6 @@
 import { getMediaBaseUrl } from '@/config/env';
 import { useLikenessConsentGate } from '@/components/ui/LikenessConsentSheet';
+import { summarizeDiagnosticError } from '@/domain/influencer/error-observability';
 import { normalizeTaxonomyMediaUrls } from '@/domain/influencer/media-url';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
@@ -1337,8 +1338,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         }
         return;
       }
-    } catch {
-      // Simulator fallback below
+    } catch (err) {
+      const diag = summarizeDiagnosticError(err);
+      console.warn('[StylingWorkbench] take subject photo failed', {
+        dataMode,
+        ...diag,
+      });
     }
     if (dataMode === 'live') {
       showToast(t('styling.cameraUnavailable'), 'error');
@@ -1466,10 +1471,18 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         bytes: effectiveBytes,
         mimeType: optimized.mimeType,
       });
-    } catch {
+    } catch (err) {
+      const diag = summarizeDiagnosticError(err);
+      console.warn('[StylingWorkbench] pick custom reference failed', {
+        slot,
+        dataMode,
+        ...diag,
+      });
       if (dataMode === 'mock') {
         commitCustomUpload(slot, { uri: MEDIA_ASSETS.starmiroHomeKnit as number });
+        return;
       }
+      showToast(t('styling.refPickFailed'), 'error');
     }
   };
 

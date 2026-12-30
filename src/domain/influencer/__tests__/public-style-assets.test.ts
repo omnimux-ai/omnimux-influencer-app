@@ -8,6 +8,7 @@ import {
   readPublicStyleCollections,
   readPublicStylePage,
   readResolvedPublicStyleUrls,
+  resolveCloudStylePreviewSelection,
   sanitizePublicStyleAssetTitle,
   selectPublicStyleAsset,
   toStylingPublicReference,
@@ -831,5 +832,67 @@ describe('Gateway public style API adapter', () => {
     );
     expect(parsed.assets[0]?.title).toBe('象牙白短连衣裙');
     expect(parsed.assets[0]?.titleEn).toBe('Ivory mini dress');
+  });
+
+  it('resolves cloud style preview metadata and returns redacted diagnostics on invalid selections', () => {
+    const { assets } = readPublicStylePage(page, 'costume', apiBase);
+    const validCard = {
+      asset: { ...assets[0], imageUrl: 'https://media.example/thumb.webp' },
+      variant: 'back',
+      title: '盘扣背面',
+      key: `${costume.id}@r1/back`,
+    };
+    const okRes = resolveCloudStylePreviewSelection(validCard, 'costume');
+    expect(okRes.ok).toBe(true);
+    if (okRes.ok) {
+      expect(okRes.itemId).toBe(`${costume.id}@r1/back`);
+      expect(okRes.placeholderSource).toBe('https://media.example/thumb.webp');
+      expect(okRes.cloudRef).toMatchObject({
+        slot: 'costume',
+        template_id: costume.id,
+        revision: 'r1',
+        variant: 'back',
+        market: 'cn',
+        title: '盘扣背面',
+      });
+    }
+
+    const missingVariant = resolveCloudStylePreviewSelection(
+      { ...validCard, variant: 'missing' },
+      'costume',
+    );
+    expect(missingVariant.ok).toBe(false);
+    if (!missingVariant.ok) {
+      expect(missingVariant.diagnostic.message.length).toBeGreaterThan(0);
+    }
+
+    const wrongSlot = resolveCloudStylePreviewSelection(validCard, 'hair');
+    expect(wrongSlot.ok).toBe(false);
+
+    const badMarket = resolveCloudStylePreviewSelection(
+      {
+        ...validCard,
+        asset: { ...validCard.asset, market: 'other' as never },
+      },
+      'costume',
+    );
+    expect(badMarket.ok).toBe(false);
+
+    const fakeBearer = ['sk', 'live', 'demo_12345'].join('_');
+    const fakeJwt = ['eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9', 'eyJzdWIiOiIxMjM0NTY3ODkwIn0', 'abcDEF123456'].join('.');
+    const secretThrowingCard = {
+      ...validCard,
+      get variant(): string {
+        throw new Error(`Denied Bearer ${fakeBearer} token=${fakeJwt}`);
+      },
+    };
+    const redacted = resolveCloudStylePreviewSelection(secretThrowingCard, 'costume');
+    expect(redacted.ok).toBe(false);
+    if (!redacted.ok) {
+      expect(redacted.diagnostic.message).not.toContain(fakeBearer);
+      expect(redacted.diagnostic.message).not.toContain('eyJhbGciOiJFUzI1Ni');
+      expect(redacted.diagnostic.message).toContain('Bearer [REDACTED]');
+      expect(redacted.diagnostic.message).toContain('token=[REDACTED]');
+    }
   });
 });

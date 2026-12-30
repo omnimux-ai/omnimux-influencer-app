@@ -867,6 +867,8 @@ export const ZH_CN_MESSAGES = {
   'styling.totalLimitToast': '原片与参考图合计最多 {{max}} 张，请先移除部分图片',
   'styling.cameraUnavailable': '相机不可用，请从相册选取照片',
   'styling.refInvalid': '参考图格式或大小不符合要求',
+  'styling.refPickFailed': '参考图读取失败，请重新选择',
+  'styling.cloudAssetUnavailable': '当前素材暂不可用，请换一个试试',
   'styling.retouchSingleRefToast': '当前服务端暂仅支持 1 张修图参考图',
   'styling.retouchSingleRefError': '当前服务端暂仅支持 1 张修图参考图，请移除多余参考图',
   'styling.retouchMaxRefError': '修图参考图最多支持 {{max}} 张，请移除多余参考图',

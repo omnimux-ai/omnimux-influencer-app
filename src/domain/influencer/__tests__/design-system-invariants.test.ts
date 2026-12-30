@@ -548,6 +548,14 @@ function findUnguardedBillingPriceViolations(relPath: string, content: string): 
 const EMPTY_CATCH_BANNED_FILES = new Set([
   'src/stores/auth-store.ts',
   'modules/starmiro-storekit/index.ts',
+  'src/components/identity/StylingWorkbench.tsx',
+  'src/components/identity/styling/StylingWorkbenchHelpers.tsx',
+]);
+
+const SILENT_RETURN_CATCH_BANNED_FILES = new Set([
+  'src/stores/auth-store.ts',
+  'src/components/identity/StylingWorkbench.tsx',
+  'src/components/identity/styling/StylingWorkbenchHelpers.tsx',
 ]);
 
 const CRITICAL_GATEWAY_METHODS = new Set([
@@ -598,14 +606,28 @@ function getCriticalCallLabel(expr: ts.Expression): string | null {
   return null;
 }
 
+function isSilentReturnCatchBlock(block: ts.Block): boolean {
+  if (block.statements.length !== 1) return false;
+  const stmt = block.statements[0];
+  if (!ts.isReturnStatement(stmt)) return false;
+  if (!stmt.expression) return true;
+  const txt = stmt.expression.getText().trim();
+  return txt === 'null' || txt === 'undefined';
+}
+
 function findSilentCriticalCatchViolations(relPath: string, content: string): string[] {
   const sf = parseSource(relPath, content);
   const violations: string[] = [];
   const checkEmptyCatch = EMPTY_CATCH_BANNED_FILES.has(relPath);
+  const checkSilentReturnCatch = SILENT_RETURN_CATCH_BANNED_FILES.has(relPath);
 
   const visit = (node: ts.Node): void => {
-    if (checkEmptyCatch && ts.isCatchClause(node) && node.block.statements.length === 0) {
-      violations.push(`${relPath}:${lineOf(sf, node)}: empty catch block in critical module`);
+    if (ts.isCatchClause(node)) {
+      if (checkEmptyCatch && node.block.statements.length === 0) {
+        violations.push(`${relPath}:${lineOf(sf, node)}: empty catch block in critical module`);
+      } else if (checkSilentReturnCatch && isSilentReturnCatchBlock(node.block)) {
+        violations.push(`${relPath}:${lineOf(sf, node)}: silent return catch block in critical module`);
+      }
     }
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const prop = node.expression.name.text;
@@ -855,6 +877,7 @@ describe('repo-wide design-system & boundary invariants', () => {
     const files = [
       ...scanRepoFiles('src/stores/**/*.ts'),
       ...scanRepoFiles('modules/starmiro-storekit/**/*.ts'),
+      ...scanRepoFiles('src/components/identity/**/*.{ts,tsx}'),
     ]
       .filter((relPath) => !relPath.includes('__tests__/'))
       .sort();
@@ -1186,5 +1209,46 @@ describe('design-system invariant helper self-tests', () => {
       }
     `;
     expect(findSilentCriticalCatchViolations('src/stores/auth-store.ts', goodAuth)).toEqual([]);
+
+    const badStyling = `
+      function pick() {
+        try {
+          return 1;
+        } catch {}
+      }
+    `;
+    expect(findSilentCriticalCatchViolations('src/components/identity/StylingWorkbench.tsx', badStyling)).toEqual([
+      'src/components/identity/StylingWorkbench.tsx:5: empty catch block in critical module',
+    ]);
+
+    const badHelper = `
+      function buildTarget() {
+        try {
+          return {};
+        } catch {
+          return null;
+        }
+      }
+    `;
+    expect(
+      findSilentCriticalCatchViolations(
+        'src/components/identity/styling/StylingWorkbenchHelpers.tsx',
+        badHelper,
+      ),
+    ).toEqual([
+      'src/components/identity/styling/StylingWorkbenchHelpers.tsx:5: silent return catch block in critical module',
+    ]);
+
+    const goodStyling = `
+      function pick() {
+        try {
+          return 1;
+        } catch (err) {
+          console.warn('failed', err);
+          return null;
+        }
+      }
+    `;
+    expect(findSilentCriticalCatchViolations('src/components/identity/StylingWorkbench.tsx', goodStyling)).toEqual([]);
   });
 });
