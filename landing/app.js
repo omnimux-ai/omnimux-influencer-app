@@ -8,6 +8,7 @@
       navLooks: 'Looks',
       navWorkflows: 'Workflows',
       navDesktop: 'Desktop',
+      footerDesktop: 'OmniMux Desktop',
       navSupport: 'Support',
       heroEyebrow: 'Global Mobile Studio and TikTok Cross-Border Hub',
       heroTitle: 'AI Video and Portrait Studio for Female TikTok Creators',
@@ -44,12 +45,13 @@
     },
     zh: {
       htmlLang: 'zh-CN',
-      title: 'Starmiro 星镜拍国际版 | 面向海外女主播与 TikTok 跨境团队',
+      title: 'Starmiro 国际版 | 面向海外女主播与 TikTok 跨境团队',
       toggleLabel: 'English',
       brandSub: 'OmniMux 旗下',
       navLooks: '妆造预览',
       navWorkflows: '跨境工作流',
       navDesktop: '桌面端',
+      footerDesktop: 'OmniMux 桌面端',
       navSupport: '帮助支持',
       heroEyebrow: '国际移动影像工作室与 TikTok 跨境专题',
       heroTitle: '面向海外女主播与 TikTok 跨境团队的 AI 影像工作室',
@@ -122,6 +124,10 @@
     if (captionEl && dict[currentLookKey]) {
       captionEl.textContent = dict[currentLookKey];
     }
+    var previewImgEl = document.getElementById('previewResultImg');
+    if (previewImgEl && dict[currentLookKey]) {
+      previewImgEl.alt = dict[currentLookKey];
+    }
 
     var toggle = document.getElementById('langToggle');
     if (toggle) {
@@ -146,6 +152,7 @@
   var resultImg = document.getElementById('previewResultImg');
   var resultCaption = document.getElementById('previewResultCaption');
   var styleBtns = document.querySelectorAll('.style-option[data-src]');
+  var swapTimer = null;
   styleBtns.forEach(function (btn) {
     btn.addEventListener('click', function () {
       var nextSrc = btn.getAttribute('data-src');
@@ -155,14 +162,19 @@
         other.setAttribute('aria-selected', other === btn ? 'true' : 'false');
       });
       if (nextKey) currentLookKey = nextKey;
-      var dict = COPY[currentLang] || COPY.en;
+      if (swapTimer !== null) {
+        window.clearTimeout(swapTimer);
+        swapTimer = null;
+      }
       if (resultImg) {
         resultImg.classList.add('is-swapping');
-        window.setTimeout(function () {
+        swapTimer = window.setTimeout(function () {
+          swapTimer = null;
+          var dict = COPY[currentLang] || COPY.en;
           resultImg.src = nextSrc;
-          resultImg.alt = (nextKey && dict[nextKey]) ? dict[nextKey] : '';
-          if (resultCaption && nextKey && dict[nextKey]) {
-            resultCaption.textContent = dict[nextKey];
+          resultImg.alt = (currentLookKey && dict[currentLookKey]) ? dict[currentLookKey] : '';
+          if (resultCaption && currentLookKey && dict[currentLookKey]) {
+            resultCaption.textContent = dict[currentLookKey];
           }
           resultImg.classList.remove('is-swapping');
         }, 140);
