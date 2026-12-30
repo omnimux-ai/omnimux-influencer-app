@@ -30,10 +30,10 @@ How success is measured for `omnimux-influencer-app` (Starmiro / 星镜拍), ove
 
 ### G4 — 端侧轻量安装包与低开销快响应工作台
 
-- **Metric:** 仓内随包静态资产目录 `assets/` 总字节数（及特批打包子目录体积）与核心工作台模块分解健康度
-- **Baseline:** `assets/` 共 265 个文件总计 3.95 MiB（`4,146,274 B`，其中 `assets/starmiro` 2.11 MiB、`assets/influencer` 0.70 MiB、特批的 `assets/character-design` 0.63 MiB）；架构拆解与缓存隔离测试 4/4 通过，`app/remake.tsx` 为 2,767 行、`src/components/identity/StylingWorkbench.tsx` 为 2,497 行（measured 2026-12-30）
-- **Target:** 至 v1.0 正式上架保持 `assets/` 总包体 `<= 4.50 MiB`（特批的 `assets/character-design` `<= 0.80 MiB`，新增云端素材默认 0 新增本地打包）；至 v1.1 前将 `app/remake.tsx` 与 `src/components/identity/StylingWorkbench.tsx` 均拆解至 `<= 1,500` 行
-- **Guardrail:** 控包体与拆模块不得牺牲已特批核心入口的首开体感，不得引入循环依赖或跨账号/跨版本缓存串读（`architecture-decompose.test.ts` 保持 0 失败，且热路径保持 O(1) 就绪校验）
+- **Metric:** 仓内随包静态资产目录 `assets/` 总字节数（含固定基础属性压缩缩略图目录体积）与核心工作台模块分解健康度
+- **Baseline:** `assets/` 共 320 个文件总计 4.46 MiB（`4,672,830 B`，其中 `assets/starmiro` 2.11 MiB、`assets/influencer` 0.70 MiB、固定属性缩略图 `assets/character-design` 0.63 MiB 与 `assets/character-design-cn` 0.50 MiB、应用图标 0.52 MiB）；架构拆解与缓存隔离测试 4/4 通过，`app/remake.tsx` 为 2,766 行、`src/components/identity/StylingWorkbench.tsx` 为 2,510 行（measured 2026-12-31）
+- **Target:** 至 v1.0 正式上架保持 `assets/` 总包体 `<= 6.00 MiB`（固定基础属性压缩缩略图目录 `assets/character-design*` 合计 `<= 1.80 MiB`，持续增长的动态云端素材保持 0 新增本地打包）；至 v1.1 前将 `app/remake.tsx` 与 `src/components/identity/StylingWorkbench.tsx` 均拆解至 `<= 1,500` 行
+- **Guardrail:** 放宽固定基础属性缩略图预算不得把动态云端素材库打进安装包，单图保持 WebP 压缩且受仓库 `<= 300 KiB` 门禁约束；控包体与拆模块不得牺牲核心入口首开体感，不得引入循环依赖或跨账号/跨版本缓存串读（`architecture-decompose.test.ts` 保持 0 失败，且热路径保持 O(1) 就绪校验）
 - **Method:** `du -sk assets assets/* && bun test src/domain/influencer/__tests__/architecture-decompose.test.ts`
 
 ## Subsystem goals
