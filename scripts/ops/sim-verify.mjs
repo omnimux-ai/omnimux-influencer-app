@@ -5,17 +5,18 @@
  * Subcommands:
  *   sim-verify.mjs up [--worktree <dir>] [--session <id>] [--port <n>] [--udid <uuid>]
  *                     [--create-device <name>] [--device-type <id>] [--runtime <id>]
+ *                     [--edition <cn|global>] [--bundle-id <id>] [--launch]
  *                     [--erase-on-down] [--gui] [--no-metro] [--clear] [--ttl <sec>]
  *                     [--startup-timeout <sec>] [--no-auto-reap] [--json]
  *   sim-verify.mjs auth [<sessionId>] [--worktree <dir>] [--udid <uuid>] [--port <n>]
- *                       [--scheme <scheme>] [--profile <main|low|revoked|readonly>]
+ *                       [--scheme <scheme>] [--edition <cn|global>] [--profile <main|low|revoked|readonly>]
  *                       [--keychain-service <svc>] [--keychain-account <acc>]
  *                       [--token-env <VAR>] [--timeout <sec>] [--no-open] [--json]
  *   sim-verify.mjs seed-media [<sessionId>] [--worktree <dir>] [--udid <uuid>]
  *                             [--fixtures-dir <dir>] [--set <core|compat|negative|all>] [--json]
  *   sim-verify.mjs privacy [<sessionId>] [--worktree <dir>] [--udid <uuid>]
  *                          --action <grant|revoke|reset> [--service <photos|photos-add|camera|all>]
- *                          [--bundle-id <id>] [--json]
+ *                          [--bundle-id <id>] [--edition <cn|global>] [--json]
  *   sim-verify.mjs register-gui <sessionId> --pid <pid> [--cmd-match <str>] [--json]
  *   sim-verify.mjs register-proc <sessionId> --pid <pid> [--pgid <pgid>] [--port <n>]
  *                                [--label <str>] [--cmd-match <str>] [--json]
@@ -73,6 +74,11 @@ const PRIVACY_SERVICES = ['photos', 'photos-add', 'camera', 'all'];
 const DEFAULT_AUTH_TIMEOUT_SECONDS = 20;
 const MAX_DEV_AUTH_BAD_ATTEMPTS = 3;
 const EXPO_BUNDLE_ID = 'host.exp.Exponent';
+export const SIM_APP_CANDIDATES = [
+  { edition: 'cn', bundleId: 'app.xingjingpai', scheme: 'xingjingpai' },
+  { edition: 'global', bundleId: 'com.starmiro.app', scheme: 'starmiro' },
+  { edition: 'expo', bundleId: EXPO_BUNDLE_ID, scheme: 'exp' },
+];
 
 const DEFAULT_DEVICEHUB_APP = '/Applications/Xcode.app/Contents/Applications/DeviceHub.app';
 const DEFAULT_SIMULATOR_APP = '/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app';
@@ -1043,6 +1049,9 @@ export async function teardownSingleLease({
         handedOff.push({ udid: lease.udid, toSessionId: nextOwner.sessionId });
       }
     } else if (!handledUdids || !handledUdids.has(lease.udid)) {
+      if (lease.appBundleId && lease.appBundleId !== EXPO_BUNDLE_ID) {
+        runSimctl(['terminate', lease.udid, lease.appBundleId], { allowFail: true });
+      }
       runSimctl(['terminate', lease.udid, EXPO_BUNDLE_ID], { allowFail: true });
       const wantsDelete = Boolean(lease.createdByMe) && !keepBooted;
       const wantsErase = !wantsDelete && (Boolean(lease.eraseOnDown) || Boolean(erase)) && !keepBooted;
@@ -1137,6 +1146,7 @@ export function parseArgs(argv) {
         'erase',
         'orphans',
         'no-open',
+        'launch',
       ].includes(key)
     ) {
       flags[key] = true;
@@ -1245,6 +1255,9 @@ async function cmdUp(flags) {
   const skipMetro = Boolean(flags['no-metro']);
   const clearCache = Boolean(flags.clear);
   const noAutoReap = Boolean(flags['no-auto-reap']);
+  const shouldLaunch = Boolean(flags.launch);
+  const editionFlag = flags.edition ? String(flags.edition).trim() : '';
+  const preferredBundleId = flags['bundle-id'] ? String(flags['bundle-id']).trim() : '';
 
   if (!noAutoReap) {
     await cmdReap({ 'dry-run': false, quiet: true });
@@ -1288,6 +1301,9 @@ async function cmdUp(flags) {
     bootedByMe: false,
     createdByMe: false,
     eraseOnDown,
+    appBundleId: null,
+    appScheme: null,
+    jsLocation: null,
     guiPid: null,
     guiCmdMatch: 'DeviceHub',
     extraProcs: [],
@@ -1385,6 +1401,14 @@ async function cmdUp(flags) {
       writeLeaseAtomic(leasePath, lease);
     }
 
+    let appBundleId = null;
+    let appScheme = null;
+    let jsLocation = null;
+    let jsLocationSynced = false;
+    let infoPlistSynced = false;
+    let cfprefsdFlushed = false;
+    let launched = false;
+
     if (udid) {
       reachedSimulatorStage = true;
       const initialState = getDeviceState(udid);
@@ -1394,6 +1418,50 @@ async function cmdUp(flags) {
         lease.bootedByMe = true;
         writeLeaseAtomic(leasePath, lease);
         runSimctl(['bootstatus', udid, '-b']);
+      }
+
+      const detectedApp = detectInstalledSimulatorApp(udid, {
+        edition: editionFlag,
+        preferredBundleId,
+      });
+      if (detectedApp) {
+        appBundleId = detectedApp.bundleId;
+        appScheme = detectedApp.scheme;
+        lease.appBundleId = appBundleId;
+        lease.appScheme = appScheme;
+        writeLeaseAtomic(leasePath, lease);
+      } else if (preferredBundleId) {
+        appBundleId = preferredBundleId;
+        lease.appBundleId = appBundleId;
+        writeLeaseAtomic(leasePath, lease);
+      }
+
+      if (port && appBundleId && appBundleId !== EXPO_BUNDLE_ID) {
+        const syncRes = syncSimulatorAppJsLocation({
+          udid,
+          bundleId: appBundleId,
+          appPath: detectedApp?.appPath,
+          host: 'localhost',
+          port,
+          deviceBooted: true,
+        });
+        if (syncRes.synced) {
+          jsLocation = syncRes.jsLocation;
+          jsLocationSynced = true;
+          infoPlistSynced = Boolean(syncRes.infoPlistSynced);
+          cfprefsdFlushed = Boolean(syncRes.cfprefsdFlushed);
+          lease.jsLocation = jsLocation;
+          writeLeaseAtomic(leasePath, lease);
+        }
+      }
+
+      if (shouldLaunch && appBundleId) {
+        const launchArgs =
+          port && appBundleId !== EXPO_BUNDLE_ID
+            ? ['launch', '--terminate-running-process', udid, appBundleId, '-RCT_jsLocation', `localhost:${port}`]
+            : ['launch', '--terminate-running-process', udid, appBundleId];
+        runSimctl(launchArgs);
+        launched = true;
       }
     }
 
@@ -1413,6 +1481,13 @@ async function cmdUp(flags) {
       metroPid: lease.metroPid,
       metroPgid: lease.metroPgid,
       udid: lease.udid || null,
+      appBundleId,
+      appScheme,
+      jsLocation,
+      jsLocationSynced,
+      infoPlistSynced,
+      cfprefsdFlushed,
+      launched,
       bootedByMe: lease.bootedByMe,
       createdByMe: lease.createdByMe,
       eraseOnDown: lease.eraseOnDown,
@@ -1726,6 +1801,260 @@ export function isAllowedDevAuthOrigin(origin) {
   } catch {
     return false;
   }
+}
+
+export function resolveAppCandidateOrder(edition) {
+  const normalized = String(edition || process.env.EXPO_PUBLIC_APP_EDITION || 'cn')
+    .trim()
+    .toLowerCase();
+  if (normalized === 'global') {
+    return [SIM_APP_CANDIDATES[1], SIM_APP_CANDIDATES[0], SIM_APP_CANDIDATES[2]];
+  }
+  return [SIM_APP_CANDIDATES[0], SIM_APP_CANDIDATES[1], SIM_APP_CANDIDATES[2]];
+}
+
+export function detectInstalledSimulatorApp(udid, { edition, preferredBundleId } = {}) {
+  const cleanUdid = String(udid || '').trim();
+  if (!cleanUdid) return null;
+
+  const baseOrder = resolveAppCandidateOrder(edition);
+  const cleanPreferred = String(preferredBundleId || '').trim();
+  const candidates = [];
+  if (cleanPreferred) {
+    const known = SIM_APP_CANDIDATES.find((c) => c.bundleId === cleanPreferred);
+    candidates.push(known || { edition: 'custom', bundleId: cleanPreferred, scheme: null });
+  }
+  for (const candidate of baseOrder) {
+    if (!candidates.some((c) => c.bundleId === candidate.bundleId)) {
+      candidates.push(candidate);
+    }
+  }
+
+  for (const candidate of candidates) {
+    const res = runSimctl(['get_app_container', cleanUdid, candidate.bundleId, 'app'], {
+      allowFail: true,
+    });
+    const appPath = String(res.stdout || '').trim();
+    if (res.ok && appPath.length > 0) {
+      return {
+        bundleId: candidate.bundleId,
+        scheme: candidate.scheme,
+        edition: candidate.edition,
+        appPath,
+        isStandalone: candidate.bundleId !== EXPO_BUNDLE_ID,
+      };
+    }
+  }
+  return null;
+}
+
+export function resolveAuthScheme({ explicitScheme, lease, udid, edition } = {}) {
+  const cleanExplicit = String(explicitScheme || '').trim();
+  if (cleanExplicit) {
+    return { scheme: cleanExplicit, source: 'flag' };
+  }
+  const leaseScheme = String(lease?.appScheme || '').trim();
+  if (leaseScheme) {
+    return { scheme: leaseScheme, source: 'lease' };
+  }
+  const detected = detectInstalledSimulatorApp(udid, { edition });
+  if (detected?.scheme) {
+    return { scheme: detected.scheme, source: 'detected' };
+  }
+  return { scheme: 'exp', source: 'default' };
+}
+
+export function resolveTargetBundleId({ explicitBundleId, lease, udid, edition } = {}) {
+  const cleanExplicit = String(explicitBundleId || '').trim();
+  if (cleanExplicit) {
+    return cleanExplicit;
+  }
+  const leaseBundleId = String(lease?.appBundleId || '').trim();
+  if (leaseBundleId) {
+    return leaseBundleId;
+  }
+  const detected = detectInstalledSimulatorApp(udid, { edition });
+  if (detected?.bundleId) {
+    return detected.bundleId;
+  }
+  return EXPO_BUNDLE_ID;
+}
+
+function escapeXmlText(raw) {
+  return String(raw)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function writeFileAtomic(filePath, content) {
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  writeFileSync(tmpPath, content, 'utf8');
+  renameSync(tmpPath, filePath);
+}
+
+function updatePlistStringKey(plistPath, key, value, { createIfMissing = false } = {}) {
+  const stringValue = String(value);
+  const plutilBin = process.env.OMNIMUX_SIM_PLUTIL_BIN || '/usr/bin/plutil';
+
+  if (!existsSync(plistPath)) {
+    if (!createIfMissing) {
+      return { ok: false, reason: 'missing' };
+    }
+    const minimal = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+      '<plist version="1.0">',
+      '<dict>',
+      `\t<key>${escapeXmlText(key)}</key>`,
+      `\t<string>${escapeXmlText(stringValue)}</string>`,
+      '</dict>',
+      '</plist>',
+      '',
+    ].join('\n');
+    writeFileAtomic(plistPath, minimal);
+    return { ok: true };
+  }
+
+  if (existsSync(plutilBin)) {
+    const res = spawnSync(
+      plutilBin,
+      ['-replace', key, '-string', stringValue, plistPath],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    if (res.error || res.status !== 0) {
+      return {
+        ok: false,
+        reason: 'plutil-failed',
+        error: (res.error?.message || res.stderr || res.stdout || '').trim(),
+      };
+    }
+    return { ok: true };
+  }
+
+  const buf = readFileSync(plistPath);
+  if (buf.subarray(0, 6).toString('ascii') === 'bplist') {
+    return { ok: false, reason: 'plutil-unavailable' };
+  }
+  const xml = buf.toString('utf8');
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedVal = escapeXmlText(stringValue);
+  const keyRe = new RegExp(`(<key>\\s*${escapedKey}\\s*<\\/key>\\s*<string>)([^<]*)(<\\/string>)`);
+  let updated;
+  if (keyRe.test(xml)) {
+    updated = xml.replace(keyRe, `$1${escapedVal}$3`);
+  } else if (xml.includes('</dict>')) {
+    const idx = xml.lastIndexOf('</dict>');
+    updated = `${xml.slice(0, idx)}\t<key>${escapeXmlText(key)}</key>\n\t<string>${escapedVal}</string>\n${xml.slice(idx)}`;
+  } else {
+    updated = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+      '<plist version="1.0">',
+      '<dict>',
+      `\t<key>${escapeXmlText(key)}</key>`,
+      `\t<string>${escapedVal}</string>`,
+      '</dict>',
+      '</plist>',
+      '',
+    ].join('\n');
+  }
+  writeFileAtomic(plistPath, updated);
+  return { ok: true };
+}
+
+export function syncSimulatorAppJsLocation({
+  udid,
+  bundleId,
+  appPath,
+  host = 'localhost',
+  port,
+  deviceBooted = false,
+}) {
+  const cleanUdid = String(udid || '').trim();
+  const cleanBundleId = String(bundleId || '').trim();
+  const safePort = Number(port);
+  if (
+    !cleanUdid ||
+    !cleanBundleId ||
+    !Number.isInteger(safePort) ||
+    safePort <= 0 ||
+    cleanBundleId === EXPO_BUNDLE_ID
+  ) {
+    return { synced: false, reason: 'not-standalone' };
+  }
+
+  let resolvedAppPath = String(appPath || '').trim();
+  if (!resolvedAppPath) {
+    const appRes = runSimctl(['get_app_container', cleanUdid, cleanBundleId, 'app'], {
+      allowFail: true,
+    });
+    if (appRes.ok) {
+      resolvedAppPath = String(appRes.stdout || '').trim();
+    }
+  }
+
+  const containerRes = runSimctl(['get_app_container', cleanUdid, cleanBundleId, 'data'], {
+    allowFail: true,
+  });
+  const dataContainer = containerRes.ok ? String(containerRes.stdout || '').trim() : '';
+
+  const infoPlistPath = resolvedAppPath ? joinPath(resolvedAppPath, 'Info.plist') : '';
+  const hasInfoPlist = Boolean(infoPlistPath && existsSync(infoPlistPath));
+  if (!hasInfoPlist && !dataContainer) {
+    return { synced: false, reason: 'no-container' };
+  }
+
+  if (deviceBooted) {
+    runSimctl(['terminate', cleanUdid, cleanBundleId], { allowFail: true });
+  }
+
+  // Sync RCTMetroPort inside the simulator app bundle Info.plist so Expo SDK's
+  // adoptInfoPlistMetroPort() does not overwrite NSUserDefaults back to an old build port.
+  let infoPlistSynced = false;
+  if (hasInfoPlist) {
+    const infoRes = updatePlistStringKey(infoPlistPath, 'RCTMetroPort', String(safePort), {
+      createIfMissing: false,
+    });
+    infoPlistSynced = Boolean(infoRes.ok);
+  }
+
+  const jsLocation = `${host}:${safePort}`;
+  let prefsSynced = false;
+  let prefsPlistPath = null;
+  if (dataContainer) {
+    const prefsDir = joinPath(dataContainer, 'Library', 'Preferences');
+    prefsPlistPath = joinPath(prefsDir, `${cleanBundleId}.plist`);
+    mkdirSync(prefsDir, { recursive: true });
+    const prefsRes = updatePlistStringKey(prefsPlistPath, 'RCT_jsLocation', jsLocation, {
+      createIfMissing: true,
+    });
+    prefsSynced = Boolean(prefsRes.ok);
+  }
+
+  let cfprefsdFlushed = false;
+  if (deviceBooted && prefsSynced) {
+    const kickRes = runSimctl(
+      ['spawn', cleanUdid, 'launchctl', 'kickstart', '-k', 'system/com.apple.cfprefsd.xpc.daemon'],
+      { allowFail: true },
+    );
+    cfprefsdFlushed = Boolean(kickRes.ok);
+  }
+
+  return {
+    synced: Boolean(infoPlistSynced || prefsSynced),
+    bundleId: cleanBundleId,
+    jsLocation,
+    infoPlistSynced,
+    prefsSynced,
+    plistPath: prefsPlistPath,
+    cfprefsdFlushed,
+  };
 }
 
 export function buildDevAuthDeepLink({ scheme = 'exp', metroPort, brokerPort, nonce }) {
@@ -2066,7 +2395,12 @@ async function cmdAuth(flags, positional) {
   });
 
   const metroPort = flags.port ? positiveInt(flags.port, '--port') : matchedLease?.port || null;
-  const scheme = String(flags.scheme || 'exp').trim();
+  const { scheme, source: schemeSource } = resolveAuthScheme({
+    explicitScheme: flags.scheme ? String(flags.scheme).trim() : '',
+    lease: matchedLease,
+    udid,
+    edition: flags.edition,
+  });
   const timeoutSec = flags.timeout
     ? positiveInt(flags.timeout, '--timeout')
     : DEFAULT_AUTH_TIMEOUT_SECONDS;
@@ -2138,6 +2472,7 @@ async function cmdAuth(flags, positional) {
       claimed: true,
       udid: udid || null,
       scheme,
+      schemeSource,
       ...(rawProfile ? { profile: rawProfile } : {}),
       elapsedMs: result.elapsedMs,
     };
@@ -2229,13 +2564,18 @@ function cmdPrivacy(flags, positional) {
       `invalid --service '${service}' (expected one of: ${PRIVACY_SERVICES.join(', ')})`,
     );
   }
-  const bundleId = String(flags['bundle-id'] || EXPO_BUNDLE_ID).trim();
-  if (!bundleId) {
-    throw new Error('--bundle-id must not be empty');
-  }
-  const { udid } = resolveTargetUdid({ flags, positional });
+  const { matchedLease, udid } = resolveTargetUdid({ flags, positional });
   if (!udid) {
     throw new Error('privacy requires an active simulator session or --udid <uuid>');
+  }
+  const bundleId = resolveTargetBundleId({
+    explicitBundleId: flags['bundle-id'] ? String(flags['bundle-id']).trim() : '',
+    lease: matchedLease,
+    udid,
+    edition: flags.edition,
+  });
+  if (!bundleId) {
+    throw new Error('--bundle-id must not be empty');
   }
 
   runSimctl(['privacy', udid, action, service, bundleId]);
@@ -2263,10 +2603,10 @@ function printHelp() {
       'sim-verify.mjs — Lease-tracked iOS Simulator, Metro & GUI lifecycle manager',
       '',
       'Usage:',
-      '  node scripts/ops/sim-verify.mjs up [--worktree <dir>] [--session <id>] [--port <n>] [--udid <uuid>] [--create-device <name>] [--device-type <id>] [--runtime <id>] [--erase-on-down] [--gui] [--no-metro] [--clear] [--ttl <sec>] [--startup-timeout <sec>] [--no-auto-reap] [--json]',
-      '  node scripts/ops/sim-verify.mjs auth [<sessionId>] [--worktree <dir>] [--udid <uuid>] [--port <n>] [--scheme <scheme>] [--profile <main|low|revoked|readonly>] [--keychain-service <svc>] [--keychain-account <acc>] [--token-env <VAR>] [--timeout <sec>] [--no-open] [--json]',
+      '  node scripts/ops/sim-verify.mjs up [--worktree <dir>] [--session <id>] [--port <n>] [--udid <uuid>] [--create-device <name>] [--device-type <id>] [--runtime <id>] [--edition <cn|global>] [--bundle-id <id>] [--launch] [--erase-on-down] [--gui] [--no-metro] [--clear] [--ttl <sec>] [--startup-timeout <sec>] [--no-auto-reap] [--json]',
+      '  node scripts/ops/sim-verify.mjs auth [<sessionId>] [--worktree <dir>] [--udid <uuid>] [--port <n>] [--scheme <scheme>] [--edition <cn|global>] [--profile <main|low|revoked|readonly>] [--keychain-service <svc>] [--keychain-account <acc>] [--token-env <VAR>] [--timeout <sec>] [--no-open] [--json]',
       '  node scripts/ops/sim-verify.mjs seed-media [<sessionId>] [--worktree <dir>] [--udid <uuid>] [--fixtures-dir <dir>] [--set <core|compat|negative|all>] [--json]',
-      '  node scripts/ops/sim-verify.mjs privacy [<sessionId>] [--worktree <dir>] [--udid <uuid>] --action <grant|revoke|reset> [--service <photos|photos-add|camera|all>] [--bundle-id <id>] [--json]',
+      '  node scripts/ops/sim-verify.mjs privacy [<sessionId>] [--worktree <dir>] [--udid <uuid>] --action <grant|revoke|reset> [--service <photos|photos-add|camera|all>] [--bundle-id <id>] [--edition <cn|global>] [--json]',
       '  node scripts/ops/sim-verify.mjs register-gui <sessionId> --pid <pid> [--cmd-match <str>] [--json]',
       '  node scripts/ops/sim-verify.mjs register-proc <sessionId> --pid <pid> [--pgid <pgid>] [--port <n>] [--label <str>] [--cmd-match <str>] [--json]',
       '  node scripts/ops/sim-verify.mjs down [<sessionId>] [--worktree <dir>] [--all] [--keep-booted] [--erase] [--json]',
