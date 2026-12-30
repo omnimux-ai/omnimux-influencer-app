@@ -30,7 +30,7 @@ describe('three-view styling compiler', () => {
       selection: {},
     });
 
-    expect(prompt).toContain('横向三格人物设定参考图');
+    expect(prompt).toContain('横向三格人物设定图');
     expect(prompt).toContain(STUDIO_SHEET_HEADLESS_FULL_BODY_RULE);
     expect(prompt).toContain('左格（BODY FRONT, HEADLESS）');
     expect(prompt).toContain('中格（BODY BACK, HEADLESS）');
@@ -43,7 +43,7 @@ describe('three-view styling compiler', () => {
     expect(prompt).toContain('no on-image text or panel labels');
     expect(prompt).toContain('绝不纵向拉长');
     expect(prompt).toContain('18% 中灰无缝背景');
-    expect(prompt).toContain('不包含任何配饰或佩戴物品');
+    expect(prompt).toContain('自动移除全部配饰');
     expect(prompt).not.toContain('头部与后颈完整自然');
     expect(prompt).not.toContain('【目标妆造设定】');
     expect(Array.from(prompt).length).toBeLessThanOrEqual(2000);
@@ -68,7 +68,7 @@ describe('three-view styling compiler', () => {
     expect(prompt).toContain('- 妆容：');
     expect(prompt).toContain('- 发型：');
     expect(prompt).toContain('- 服装：');
-    expect(prompt).toContain('一律完全省略');
+    expect(prompt).toContain('一律省略');
     expect(prompt).toContain('18% 中灰无缝背景');
     expect(prompt).not.toContain('头部与后颈完整自然');
     expect(prompt).not.toContain('青石板');
@@ -100,7 +100,7 @@ describe('three-view styling compiler', () => {
 
     expect(Array.from(prompt).length).toBeLessThanOrEqual(2000);
     expect(prompt).toContain(STUDIO_SHEET_HEADLESS_FULL_BODY_RULE);
-    expect(prompt).toContain('统一背景与质感');
+    expect(prompt).toContain('背景与质感：');
     expect(prompt).toContain('补充要求：');
     expect(prompt).not.toContain('海岸');
     expect(prompt).not.toContain('坐猫');
@@ -207,13 +207,13 @@ describe('three-view styling compiler', () => {
 });
 
 describe('six-view styling compiler', () => {
-  it('compiles bare-photo universal 3x2 six-panel prompt with ghost-mannequin front and side full-body views', () => {
+  it('compiles bare-photo universal 3x2 six-panel prompt with all three bottom-row full-body views headless', () => {
     const prompt = compileSixViewStylingPrompt({
       selection: {},
     });
 
-    expect(prompt).toContain('横向 3:2 六格人物设定参考图');
-    expect(prompt).toContain('核心构图规则');
+    expect(prompt).toContain('横向 3:2 六格人物设定图');
+    expect(prompt).toContain('构图：上排三格带头齐胸近景');
     expect(prompt).toContain(STUDIO_SHEET_HEADLESS_FULL_BODY_RULE);
     expect(prompt).toContain('上左');
     expect(prompt).toContain('上中');
@@ -223,6 +223,7 @@ describe('six-view styling compiler', () => {
     expect(prompt).toContain('下右（BODY BACK, HEADLESS）');
     expect(prompt).not.toContain('BODY BACK, WITH HEAD');
     expect(prompt).not.toContain('与下右头部等高');
+    expect(prompt).not.toContain('头部与后颈完整自然');
     expect(prompt).toContain('completely headless ghost mannequin');
     expect(prompt).toContain('generous empty backdrop headroom above neck base');
     expect(prompt).toContain('natural unstretched body proportions');
@@ -249,14 +250,15 @@ describe('six-view styling compiler', () => {
     expect(prompt).toContain('- 妆容：');
     expect(prompt).toContain('- 发型：');
     expect(prompt).toContain('- 服装：');
-    expect(prompt).toContain('一律完全省略');
-    expect(prompt).toContain('核心构图规则');
+    expect(prompt).toContain('一律省略');
+    expect(prompt).toContain('构图：上排三格带头齐胸近景');
     expect(prompt).toContain(STUDIO_SHEET_HEADLESS_FULL_BODY_RULE);
     expect(prompt).toContain('下左（BODY FRONT, HEADLESS）');
     expect(prompt).toContain('下中（BODY RIGHT SIDE 90°, HEADLESS）');
     expect(prompt).toContain('下右（BODY BACK, HEADLESS）');
     expect(prompt).not.toContain('BODY BACK, WITH HEAD');
     expect(prompt).not.toContain('与下右头部等高');
+    expect(prompt).not.toContain('头部与后颈完整自然');
     expect(prompt).toContain('completely headless ghost mannequin');
     expect(prompt).toContain('generous empty backdrop headroom above neck base');
     expect(prompt).toContain('natural unstretched body proportions');
@@ -273,6 +275,28 @@ describe('six-view styling compiler', () => {
     for (const bad of SAFETY_FORBIDDEN_WORDS) {
       expect(prompt).not.toContain(bad);
     }
+
+    for (const preset of STYLING_PRESETS) {
+      const heavy = compileSixViewStylingPrompt({
+        presetId: preset.id,
+        selection: { ...preset.selection, body_type: ['tall_slender'] },
+        makeupIntensity: 'bold',
+        userPrompt: '保留左眼下泪痣，发丝自然轻盈',
+      });
+      expect(Array.from(heavy).length).toBeLessThanOrEqual(2000);
+      expect(heavy).toContain('- 发型：');
+      expect(heavy).toContain('- 服装：');
+    }
+
+    const customBoth = compileSixViewStylingPrompt({
+      selection: {},
+      customUploadSlots: {
+        hair: { uri: 'file:///hair.jpg' },
+        costume: { uri: 'file:///costume.jpg' },
+      },
+    });
+    expect(Array.from(customBoth).length).toBeLessThanOrEqual(2000);
+    expect(customBoth).toContain('自然补全与上衣风格协调的简洁纯色下装与平底鞋履）');
   });
 
   it('accepts custom hair and costume refs, strips disallowed slots, and preserves full 6-panel scaffold under truncation', () => {
@@ -293,19 +317,21 @@ describe('six-view styling compiler', () => {
     });
 
     expect(Array.from(prompt).length).toBeLessThanOrEqual(2000);
-    expect(prompt).toContain('核心构图规则');
+    expect(prompt).toContain('构图：上排三格带头齐胸近景');
     expect(prompt).toContain(STUDIO_SHEET_HEADLESS_FULL_BODY_RULE);
     expect(prompt).toContain('下左（BODY FRONT, HEADLESS）');
     expect(prompt).toContain('下中（BODY RIGHT SIDE 90°, HEADLESS）');
     expect(prompt).toContain('下右（BODY BACK, HEADLESS）');
     expect(prompt).not.toContain('BODY BACK, WITH HEAD');
     expect(prompt).not.toContain('与下右头部等高');
+    expect(prompt).not.toContain('头部与后颈完整自然');
     expect(prompt).toContain('completely headless ghost mannequin');
     expect(prompt).toContain('generous empty backdrop headroom above neck base');
+    expect(prompt).toContain('natural unstretched body proportions');
     expect(prompt).toContain('never vertically stretch or enlarge the body to fill headroom');
     expect(prompt).toContain('zero trailing hair on shoulders, chest, or back');
     expect(prompt).toContain('no on-image text or panel labels');
-    expect(prompt).toContain('统一背景与质感');
+    expect(prompt).toContain('背景与质感：');
     expect(prompt).toContain('补充要求：');
     expect(prompt).not.toContain('海岸');
     expect(prompt).not.toContain('坐猫');

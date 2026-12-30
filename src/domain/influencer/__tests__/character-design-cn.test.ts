@@ -302,9 +302,12 @@ describe('CN domestic character design payload & pricing compiler', () => {
       presetHint: '温柔日常穿搭',
     });
     expect(promptOnly).toContain('温柔日常穿搭');
-    expect(promptOnly).toContain('左图齐胸近景特写清晰锁定人物面部五官');
-    expect(promptOnly).toContain('右图正面全身遵循隐形人台构图');
-    expect(promptOnly).toContain('绝不纵向拉长身体');
+    expect(promptOnly).toContain('左图齐胸近景特写锁定面部五官');
+    expect(promptOnly).toContain('completely headless ghost mannequin');
+    expect(promptOnly).toContain('zero trailing hair on shoulders, chest, or back');
+    expect(promptOnly).toContain('empty hollow collar');
+    expect(promptOnly).toContain('纯白留白');
+    expect(promptOnly).toContain('never vertically stretch or enlarge the body to fill headroom');
     expect(promptOnly).not.toContain('左右两图人物面部五官');
     for (const bad of ['无头', '无血迹', '无解剖细节', '切口', '·']) {
       expect(promptOnly).not.toContain(bad);

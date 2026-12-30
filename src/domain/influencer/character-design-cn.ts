@@ -11,6 +11,7 @@ import {
   type ImageModelPriceEntry,
 } from './pricing';
 import { sanitizePublicStyleAssetTitle } from './public-style-assets';
+import { buildHeadlessFullBodyRule } from './styling-studio-sheet-prompt';
 import type {
   IdentityImageModelId,
   IdentityModelOption,
@@ -695,7 +696,7 @@ export function compileCnCharacterDesignPrompt(params: {
   }
 
   segments.push(
-    '双视图一致性要求：左图齐胸近景特写清晰锁定人物面部五官、发型发色与妆容，右图正面全身遵循隐形人台构图（不出现头部与面部，颈根上方保留完整空头位纯白留白、鞋底下方留清晰边距，严格保持自然人体比例且绝不纵向拉长身体），两图肤色、身材比例与全套穿搭高度一致，纯白无杂物背景，无文字水印',
+    `双视图一致性要求：左图齐胸近景特写锁定面部五官、发型发色与妆容，右图正面全身遵循${buildHeadlessFullBodyRule('纯白')}两图肤色、身材比例与穿搭一致，纯白无杂物背景，无文字水印`,
   );
 
   return clampPromptLength(segments.join('。'));

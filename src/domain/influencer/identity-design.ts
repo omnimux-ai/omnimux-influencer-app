@@ -5,6 +5,7 @@ import {
 } from './pricing';
 import {
   IDENTITY_MULTIVIEW_REALISM_ANCHOR,
+  STUDIO_SHEET_HEADLESS_FULL_BODY_RULE,
   STYLING_BACKGROUND_FUSION_ANCHOR,
   STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
   STYLING_IDENTITY_FIDELITY_ANCHOR,
@@ -451,7 +452,7 @@ export function compileIdentitySubmissionPrompt(params: {
   } else {
     parts.push(
       matched.promptSlots.style,
-      '干净纯色影棚中性背景，面部特写清晰展示人物妆发与五官比例，全身视角遵循隐形人台全身留白与自然比例规范，各视角保持同一位女性的统一肤色、真实皮肤肌理与服饰剪裁细节',
+      `干净纯色影棚中性背景，面部特写清晰展示人物妆发与五官比例，各视角保持同一位女性的统一肤色、真实皮肤肌理与服饰剪裁细节。${STUDIO_SHEET_HEADLESS_FULL_BODY_RULE}`,
     );
   }
   if (extraText) {
