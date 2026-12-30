@@ -104,19 +104,25 @@ export function RetouchComposer(props: RetouchComposerProps) {
         }}
         style={({ pressed }) => [
           styles.suggestionChip,
-          active && { backgroundColor: accent.container },
           pressed && styles.pressed,
         ]}
       >
-        <Text
+        <View
           style={[
-            styles.suggestionText,
-            active && { color: accent.onContainer, fontWeight: '600' },
+            styles.suggestionChipPill,
+            active && { backgroundColor: accent.container },
           ]}
-          numberOfLines={1}
         >
-          {item.label ? getRetouchSuggestionLabelLocalized(item.id, item.label, locale) : ''}
-        </Text>
+          <Text
+            style={[
+              styles.suggestionText,
+              active && { color: accent.onContainer, fontWeight: '600' },
+            ]}
+            numberOfLines={1}
+          >
+            {item.label ? getRetouchSuggestionLabelLocalized(item.id, item.label, locale) : ''}
+          </Text>
+        </View>
       </Pressable>
     );
   };
@@ -343,17 +349,20 @@ const styles = StyleSheet.create({
   },
   chipsStack: {
     alignItems: 'flex-start',
-    gap: 8,
+    gap: 2,
   },
   chipsRow: {
-    gap: 8,
+    gap: 6,
     alignItems: 'center',
   },
   suggestionChip: {
     alignSelf: 'flex-start',
-    minHeight: 38,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: TOUCH_TARGET_MIN,
+    justifyContent: 'center',
+  },
+  suggestionChipPill: {
+    height: 32,
+    paddingHorizontal: 10,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.retouchChip,
     justifyContent: 'center',

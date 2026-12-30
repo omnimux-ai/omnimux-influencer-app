@@ -861,17 +861,21 @@ export default function SearchScreen() {
                         handleExplicitSubmit(item.query, 'recent');
                       }
                     }}
-                    style={[
-                      styles.recentChip,
-                      editingHistory && styles.recentChipEditing,
-                    ]}
+                    style={styles.recentChip}
                   >
-                    <Text style={styles.recentChipText} numberOfLines={1}>
-                      {item.query}
-                    </Text>
-                    {editingHistory ? (
-                      <X size={12} color={COLORS.textMuted} strokeWidth={2.2} />
-                    ) : null}
+                    <View
+                      style={[
+                        styles.recentChipPill,
+                        editingHistory && styles.recentChipEditing,
+                      ]}
+                    >
+                      <Text style={styles.recentChipText} numberOfLines={1}>
+                        {item.query}
+                      </Text>
+                      {editingHistory ? (
+                        <X size={12} color={COLORS.textMuted} strokeWidth={2.2} />
+                      ) : null}
+                    </View>
                   </SpringPressable>
                 ))}
               </View>
@@ -1170,20 +1174,26 @@ const styles = StyleSheet.create({
   chipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.sm,
+    columnGap: 6,
+    rowGap: 0,
   },
   recentChip: {
-    minHeight: 38,
+    minHeight: TOUCH_TARGET_MIN,
     maxWidth: '100%',
-    paddingHorizontal: 14,
+    justifyContent: 'center',
+  },
+  recentChipPill: {
+    height: 32,
+    maxWidth: '100%',
+    paddingHorizontal: 10,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   recentChipEditing: {
-    paddingRight: 10,
+    paddingRight: 8,
     backgroundColor: COLORS.surfaceControl,
   },
   recentChipText: {

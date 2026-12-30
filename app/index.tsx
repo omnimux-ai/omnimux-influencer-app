@@ -1151,19 +1151,23 @@ export default function HomeScreen() {
               hitSlop={{ top: 6, bottom: 6 }}
               haptic
               onPress={() => handleSelectCategory(cat.id)}
-              style={[
-                styles.categoryPill,
-                active && { backgroundColor: accent.primary },
-              ]}
+              style={styles.categoryPill}
             >
-              <Text
+              <View
                 style={[
-                  styles.categoryText,
-                  active && { color: accent.onPrimary, fontWeight: '600' },
+                  styles.categoryPillInner,
+                  active && { backgroundColor: accent.primary },
                 ]}
               >
-                {catLabel}
-              </Text>
+                <Text
+                  style={[
+                    styles.categoryText,
+                    active && { color: accent.onPrimary, fontWeight: '600' },
+                  ]}
+                >
+                  {catLabel}
+                </Text>
+              </View>
             </SpringPressable>
           );
         })}
@@ -2122,11 +2126,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
-    gap: 8,
+    gap: 6,
   },
   categoryPill: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  categoryPillInner: {
+    height: 32,
+    paddingHorizontal: 12,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     justifyContent: 'center',

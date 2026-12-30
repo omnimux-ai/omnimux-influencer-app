@@ -534,6 +534,7 @@ components:
 - **`card-tonal`**：无外框 `{colors.surface-card}` + `{rounded.card}` 连续曲率，同组多行以留白或左缩进 `hairline` 分隔。
 - **`card-media`**：暗房中性底色（`{colors.surface-soft}` / `{colors.surface-control}` / `{colors.surface-media}`）+ `aspectRatio` + `{rounded.card}` 连续曲率，无浮贴角标。媒体容器本身不设 `borderWidth`（避免图片内缩露出 1–2px 白边或黑边），纯中性细边（`hairlineWidth` `{colors.media-edge}`）与选中高亮环统一作为 `pointerEvents="none"` 叠加层绘制在满铺图片上方。棚拍人物、体型、发型与妆容走 `cover`；需完整展示主体的穿搭与配饰走 `AmbientMediaImage` 模糊无缝补边，禁用亮白或写死不匹配的 `studioBackgroundColor`。
 - **`floating-icon-glass`**：`44×44` 圆形 `{materials.glass-clear}` 交互按钮，压在海报/全屏媒体上使用。
+- **`compact-filter-pill` / `compact-dock-icon`**：首页分类、搜索历史、修图建议、卡片头微按钮及各创作页底部工具栏/抽屉的图标与筛选胶囊统一采用 `32pt` 视觉高度（`32×32` 圆形图标或 `height: 32` 紧凑胶囊），外层保留 `44pt`（`TOUCH_TARGET_MIN`）透明触控热区，保证轻盈比例与舒适点按。
 
 ### 8.2 Full Interactive State Matrix
 

@@ -1566,8 +1566,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   primaryTabPill: {
-    height: 34,
-    paddingHorizontal: 14,
+    height: 32,
+    paddingHorizontal: 12,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',

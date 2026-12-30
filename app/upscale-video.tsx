@@ -427,7 +427,9 @@ export default function UpscaleVideoScreen() {
                 onPress={() => setWorkPickerOpen(true)}
                 style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
               >
-                <Text style={styles.headChipText}>{t('common.pickFromWorks')}</Text>
+                <View style={styles.compactChipPill}>
+                  <Text style={styles.headChipText}>{t('common.pickFromWorks')}</Text>
+                </View>
               </Pressable>
             ) : null}
           </View>
@@ -469,7 +471,9 @@ export default function UpscaleVideoScreen() {
                   onPress={() => void handlePickAlbumVideo()}
                   style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
                 >
-                  <Text style={styles.changeBtnText}>{t('common.change')}</Text>
+                  <View style={styles.compactChipPill}>
+                    <Text style={styles.changeBtnText}>{t('common.change')}</Text>
+                  </View>
                 </Pressable>
               </View>
             </View>
@@ -882,9 +886,14 @@ const styles = StyleSheet.create({
   },
   headChipBtn: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
+    justifyContent: 'center',
+  },
+  compactChipPill: {
+    height: 32,
+    paddingHorizontal: 11,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   headChipText: {
@@ -960,9 +969,6 @@ const styles = StyleSheet.create({
   },
   changeBtn: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceControl,
     justifyContent: 'center',
   },
   changeBtnText: {
