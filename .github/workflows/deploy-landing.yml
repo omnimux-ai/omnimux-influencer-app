@@ -5,6 +5,13 @@ on:
     branches: [main]
     paths:
       - 'landing/**'
+      - 'assets/starmiro/brand_icon_small.webp'
+      - 'assets/starmiro/look_bare_clean.webp'
+      - 'assets/starmiro/look_chinese_style.webp'
+      - 'assets/starmiro/look_cafe_film.webp'
+      - 'assets/starmiro/look_gala_velvet.webp'
+      - 'assets/starmiro/look_asphalt_05x.webp'
+      - 'assets/starmiro/look_kpop_stage.webp'
       - 'public/version-global.json'
       - '.github/workflows/deploy-landing.yml'
   workflow_dispatch:
@@ -66,6 +73,21 @@ jobs:
           export STAGE_DIR="$(mktemp -d)"
           echo "STAGE_DIR=$STAGE_DIR" >> "$GITHUB_ENV"
           cp -R landing/. "$STAGE_DIR/"
+          mkdir -p "$STAGE_DIR/img"
+          for asset in \
+            brand_icon_small.webp \
+            look_bare_clean.webp \
+            look_chinese_style.webp \
+            look_cafe_film.webp \
+            look_gala_velvet.webp \
+            look_asphalt_05x.webp \
+            look_kpop_stage.webp; do
+            if [ ! -f "assets/starmiro/${asset}" ]; then
+              echo "::error::Missing staged landing asset assets/starmiro/${asset}"
+              exit 1
+            fi
+            cp "assets/starmiro/${asset}" "$STAGE_DIR/img/${asset}"
+          done
           cp public/version-global.json "$STAGE_DIR/version-global.json"
           node scripts/ops/inject-manifest-update-urls.mjs \
             --manifest "$STAGE_DIR/version-global.json" \
@@ -119,7 +141,7 @@ jobs:
         env:
           LANDING_ORIGIN: ${{ vars.GLOBAL_LANDING_ORIGIN || 'https://starmiro-landing.pages.dev' }}
         run: |
-          for path in "/" "/privacy" "/terms" "/support" "/delete-account"; do
+          for path in "/" "/app.js" "/img/look_cafe_film.webp" "/privacy" "/terms" "/support" "/delete-account"; do
             ok=0
             for attempt in 1 2 3 4 5; do
               code=$(curl -sS -L -o /dev/null -w "%{http_code}" "${LANDING_ORIGIN}${path}")
