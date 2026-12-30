@@ -869,6 +869,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'styling.totalLimitToast': 'Up to {{max}} images total. Remove one first.',
   'styling.cameraUnavailable': 'Camera is unavailable. Choose a photo from Photos.',
   'styling.refInvalid': 'Unsupported reference image format or size',
+  'styling.refPickFailed': 'Could not load reference photo. Please try again.',
+  'styling.cloudAssetUnavailable': 'This asset is unavailable right now. Try another one.',
   'styling.retouchSingleRefToast': 'Only 1 retouch reference image is supported right now',
   'styling.retouchSingleRefError': 'Only 1 retouch reference image is supported. Remove extras.',
   'styling.retouchMaxRefError': 'Up to {{max}} retouch references allowed. Remove extras.',

@@ -263,7 +263,7 @@ describe('ui cleanliness contract', () => {
     expect(src).toContain('STYLING_CLOUD_SUBCATEGORY_FILTERS');
     expect(src).toContain('DEFAULT_STYLING_CLOUD_SUBCATEGORY');
     expect(src).toContain('applyCloudReferenceToDraft');
-    expect(src).toContain('toStylingPublicReference');
+    expect(src).toContain('resolveCloudStylePreviewSelection');
     expect(src).toContain("accessibilityLabel={t('styling.shuffleBatchA11y')}");
     expect(ZH_CN_MESSAGES['styling.shuffleBatchA11y']).toBe('换一批');
     expect(EN_MESSAGES['styling.shuffleBatchA11y']).not.toMatch(/[\u4e00-\u9fff·✦]/);

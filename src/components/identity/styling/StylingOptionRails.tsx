@@ -919,7 +919,14 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                                 accessibilityState={{ selected: picked }}
                                 onPress={() => {
                                   const target = buildArtStylePreviewTarget(card);
-                                  if (!target) return;
+                                  if (!target) {
+                                    console.warn('[StylingWorkbench] build art style preview target failed', {
+                                      assetId: card.asset.id,
+                                      variant: card.variant ?? card.asset.defaultVariant,
+                                    });
+                                    showToast(t('styling.cloudAssetUnavailable'), 'error');
+                                    return;
+                                  }
                                   void Haptics.selectionAsync().catch(() => undefined);
                                   setSelectedPresetId(undefined);
                                   if (picked) {
@@ -1116,7 +1123,10 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                                     activeSlot,
                                     activeCatId,
                                   );
-                                  if (!target || !target.cloudRef) return;
+                                  if (!target || !target.cloudRef) {
+                                    showToast(t('styling.cloudAssetUnavailable'), 'error');
+                                    return;
+                                  }
                                   void Haptics.selectionAsync().catch(() => undefined);
                                   setSelectedPresetId(undefined);
                                   if (picked) {
