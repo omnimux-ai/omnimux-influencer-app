@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "ios": {
     "version": "1.0.0",
-    "buildNumber": "7",
+    "buildNumber": "8",
     "updateUrl": null
   },
   "android": {
@@ -15,6 +15,6 @@
     "version": "1.0.0"
   },
   "notes": [
-    "Faster Character Design and Look Studio asset loading with bundled thumbnails, expanded caching, and progressive previews; removed inner white and black borders on thumbnail cards; improved invite share copy and foreground reconnect resilience"
+    "Improved Character Design stage layout to prevent overlap with floating controls and the Reset button; clarified task reconciliation status with a direct Back to Edit action"
   ]
 }
