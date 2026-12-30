@@ -547,9 +547,10 @@ describe('CN domestic character design payload & pricing compiler', () => {
     const read = (rel: string) =>
       bunRuntime.file(new URL(`../../../../${rel}`, import.meta.url)).text();
 
-    const [workbenchSrc, stageSrc, dockSrc, previewModalSrc] = await Promise.all([
+    const [workbenchSrc, stageSrc, stageStylesSrc, dockSrc, previewModalSrc] = await Promise.all([
       read('src/components/character-design/CharacterDesignWorkbench.tsx'),
       read('src/components/character-design/CharacterDesignStage.tsx'),
+      read('src/components/character-design/styles.ts'),
       read('src/components/character-design/CharacterDesignDock.tsx'),
       read('src/components/ui/WorkPreviewModal.tsx'),
     ]);
@@ -562,6 +563,9 @@ describe('CN domestic character design payload & pricing compiler', () => {
     expect(stageSrc).not.toContain('overviewPicksRow');
     expect(stageSrc).not.toContain('.slice(0, 5)');
     expect(stageSrc).toContain('selectedBarItems.map');
+    expect(stageSrc).toContain('<Text style={styles.selectedMoreText}>{totalSelectedCount}</Text>');
+    expect(stageSrc).toContain("t('charDesign.selectedCount', { count: totalSelectedCount })");
+    expect(stageStylesSrc).toMatch(/selectedMoreBtn:\s*\{[^}]*minWidth:\s*TOUCH_TARGET_MIN/);
     expect(previewModalSrc).toContain("task.kind === 'styling' || task.kind === 'character'");
   });
 });
