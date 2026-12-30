@@ -302,6 +302,13 @@ describe('CN domestic character design payload & pricing compiler', () => {
       presetHint: '温柔日常穿搭',
     });
     expect(promptOnly).toContain('温柔日常穿搭');
+    expect(promptOnly).toContain('左图齐胸近景特写清晰锁定人物面部五官');
+    expect(promptOnly).toContain('右图正面全身遵循隐形人台构图');
+    expect(promptOnly).toContain('绝不纵向拉长身体');
+    expect(promptOnly).not.toContain('左右两图人物面部五官');
+    for (const bad of ['无头', '无血迹', '无解剖细节', '切口', '·']) {
+      expect(promptOnly).not.toContain(bad);
+    }
   });
 
   it('quotes CN character credits from live gpt-image-2.6 1K pricing', () => {
