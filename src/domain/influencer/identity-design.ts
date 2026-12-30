@@ -288,6 +288,10 @@ export function resolveSelectableIdentityModels(params: {
   });
 }
 
+function isNanoBananaModelId(id: string): boolean {
+  return id.trim().toLowerCase().startsWith('nano-banana');
+}
+
 export function pickDefaultIdentityModel(
   models: SelectableIdentityModel[],
   currentModelId?: string,
@@ -300,7 +304,7 @@ export function pickDefaultIdentityModel(
     (m) => m.id === DEFAULT_IDENTITY_MODEL_ID && m.eligible,
   );
   if (preferred) return preferred;
-  return models.find((m) => m.eligible) ?? models[0] ?? null;
+  return models.find((m) => m.eligible && !isNanoBananaModelId(m.id)) ?? null;
 }
 
 export function resolveDefaultResolutionForSelection(

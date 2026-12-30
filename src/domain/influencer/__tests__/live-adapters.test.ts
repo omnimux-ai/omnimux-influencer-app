@@ -277,6 +277,26 @@ describe('live gateway domain adapters', () => {
     );
     expect(parsed1080.videoPricePerSecUsd).toBe(0.3014704);
     expect(Math.round(quoteVideoCredits(10, parsed1080.videoPricePerSecUsd, parsed1080.groupRatio)?.credits ?? 0)).toBe(30);
+
+    const parsedWithGpt26 = extractGatewayPricing(
+      [
+        ...liveUnwrappedRows,
+        {
+          model_name: 'gpt-image-2.6',
+          model_price: 0,
+          billing_quote: {
+            kind: 'tiered',
+            unit: 'image',
+            tiers: [
+              { tier: '1k', when: { version: 'flare', resolution: '1K' }, base_usd: 0.011 },
+              { tier: '2k', when: { version: 'flare', resolution: '2K' }, base_usd: 0.022 },
+            ],
+          },
+        },
+      ],
+      { default: { ratio: 1 } },
+    );
+    expect(parsedWithGpt26.characterUnitPriceUsd).toBe(0.022);
   });
 
   it('extracts magi-2 pricing over legacy seedance models, parses capabilities, and hydrates tasks', () => {

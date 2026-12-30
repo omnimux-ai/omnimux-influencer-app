@@ -428,6 +428,29 @@ describe('styling domain compiler and presets', () => {
     if (!liteRes.ok) return;
     expect(liteRes.payload.resolution).toBe('1K');
     expect(liteRes.payload.model_version).toBeUndefined();
+
+    const missingPrimaryRes = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { makeup: ['fresh_daily'] },
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'flare',
+      resolution: '1K',
+      models: [
+        {
+          id: 'nano-banana-3',
+          available: true,
+          maxReferenceImages: 14,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '1K',
+          aspectRatios: ['3:4', '9:16', '1:1'],
+        },
+      ],
+    });
+    expect(missingPrimaryRes.ok).toBe(true);
+    if (!missingPrimaryRes.ok) return;
+    expect(missingPrimaryRes.payload.model).toBe('gpt-image-2.6');
     expect(Array.from(liteRes.payload.preset_id ?? '').length).toBe(64);
   });
 
