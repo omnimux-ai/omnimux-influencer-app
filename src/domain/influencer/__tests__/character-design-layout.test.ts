@@ -83,4 +83,54 @@ describe('character design overview board layout', () => {
       computeCharacterOverviewBoardSize({ slotWidth: Number.NaN, slotHeight: 150, orientation: 'portrait' }),
     ).toEqual({ width: 0, height: 0 });
   });
+
+  it('keys every stage mode branch separately so Fabric never reuses fixed preview heights on overview slots', async () => {
+    const bunRuntime = (
+      globalThis as unknown as {
+        Bun: { file: (u: URL) => { text: () => Promise<string> } };
+      }
+    ).Bun;
+    const stageSource = await bunRuntime
+      .file(new URL('../../../components/character-design/CharacterDesignStage.tsx', import.meta.url))
+      .text();
+    const stylesSource = await bunRuntime
+      .file(new URL('../../../components/character-design/styles.ts', import.meta.url))
+      .text();
+
+    const expectedStageKeys = [
+      'stage-result-multiview-ready',
+      'stage-result-multiview-empty',
+      'stage-result-single',
+      'stage-preview-cloud',
+      'stage-preview-option',
+      'stage-overview',
+    ];
+    for (const key of expectedStageKeys) {
+      const matches = stageSource.match(new RegExp(`key="${key}"`, 'g')) ?? [];
+      expect(matches.length).toBe(1);
+    }
+
+    for (const innerKey of [
+      'preview-cloud-wrap',
+      'preview-cloud-media',
+      'preview-option-wrap',
+      'preview-option-media',
+      'overview-ref-photo',
+      'overview-portrait',
+      'overview-board-slot-portrait',
+      'overview-landscape',
+      'overview-board-slot-landscape',
+    ]) {
+      expect(stageSource).toContain(`key="${innerKey}"`);
+    }
+
+    const slotBlock = stylesSource.match(/overviewBoardSlot:\s*\{[\s\S]*?\}/)?.[0] ?? '';
+    expect(slotBlock).toContain('flexBasis: 0');
+
+    const singleResultBlock =
+      stageSource.match(/key="stage-result-single"[\s\S]*?style=\{styles\.stageActionRail\}/)?.[0] ??
+      '';
+    expect(singleResultBlock).toContain('<AmbientMediaImage');
+    expect(singleResultBlock).toContain('fit="ambient-contain"');
+  });
 });

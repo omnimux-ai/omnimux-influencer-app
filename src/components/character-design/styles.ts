@@ -40,6 +40,7 @@ export const characterDesignStyles = StyleSheet.create({
   },
   overviewBoardSlot: {
     flex: 1,
+    flexBasis: 0,
     minHeight: 0,
     width: '100%',
     overflow: 'hidden',
