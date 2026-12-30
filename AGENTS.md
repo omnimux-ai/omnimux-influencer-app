@@ -2,7 +2,7 @@
 
 Repository instructions for AI agents and contributors working in `omnimux-influencer-app` (Starmiro / 星镜拍 — a **strictly women-only** mobile video & portrait creation app for female live streamers, female beauty/fashion/lifestyle bloggers, womenswear live-commerce hosts, and MCN/guild operators managing female talent). A single repository builds two isolated store editions via `EXPO_PUBLIC_APP_EDITION`: `cn` (`星镜拍` / `app.xingjingpai`) and `global` (`Starmiro` / `com.starmiro.app`).
 
-- **Single authority**: This file is the authoritative always-on rulebook, paired with [`DESIGN.md`](./DESIGN.md) for brand visuals and UI standards. Detailed route/module catalogs live in [`docs/architecture.md`](./docs/architecture.md); operational QA, rescue, and merge runbooks live in [`docs/engineering-workflows.md`](./docs/engineering-workflows.md). Keep referenced paths and commands accurate when editing.
+- **Single authority**: This file is the authoritative always-on rulebook, paired with [`PRINCIPLES.md`](./PRINCIPLES.md) for durable product/design tradeoffs and [`DESIGN.md`](./DESIGN.md) for brand visuals and UI standards. Detailed route/module catalogs live in [`docs/architecture.md`](./docs/architecture.md); operational QA, rescue, and merge runbooks live in [`docs/engineering-workflows.md`](./docs/engineering-workflows.md). Keep referenced paths and commands accurate when editing.
 
 ## Anti-Rework Engineering Gates
 
