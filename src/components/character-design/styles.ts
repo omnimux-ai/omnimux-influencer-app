@@ -363,23 +363,17 @@ export const characterDesignStyles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   clearBtn: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingLeft: 12,
-    paddingRight: 14,
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   clearBtnDisabled: {
-    opacity: 0.42,
+    opacity: 0.38,
     backgroundColor: COLORS.surfaceSoft,
-  },
-  clearBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
   },
   lockBtn: {
     width: TOUCH_TARGET_MIN,
@@ -831,14 +825,18 @@ export const characterDesignStyles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
-  subcatRail: {
-    paddingHorizontal: 12,
+  subcatScroll: {
+    flex: 1,
+    minWidth: 0,
+  },
+  subcatRailInline: {
     gap: 6,
     alignItems: 'center',
+    paddingRight: 4,
   },
   subcatChip: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,

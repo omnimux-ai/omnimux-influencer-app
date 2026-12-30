@@ -220,33 +220,69 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
             return (
               <>
                 <View style={styles.panelHead}>
-                  <View style={styles.panelHeadLeft}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t('charDesign.removeDimA11y', {
-                        label: catLabel,
-                      })}
-                      disabled={!hasPick}
-                      onPress={() => onClearCategory(activeCloudSlot)}
-                      style={[
-                        styles.clearBtn,
-                        !hasPick && styles.clearBtnDisabled,
-                      ]}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('charDesign.removeDimA11y', {
+                      label: catLabel,
+                    })}
+                    disabled={!hasPick}
+                    onPress={() => onClearCategory(activeCloudSlot)}
+                    style={[
+                      styles.clearBtn,
+                      !hasPick && styles.clearBtnDisabled,
+                    ]}
+                  >
+                    <RotateCcw
+                      size={16}
+                      color={hasPick ? COLORS.textPrimary : COLORS.textSecondary}
+                      strokeWidth={2}
+                    />
+                  </Pressable>
+
+                  {subcatFilters.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.subcatScroll}
+                      contentContainerStyle={styles.subcatRailInline}
                     >
-                      <RotateCcw
-                        size={14}
-                        color={hasPick ? COLORS.textPrimary : COLORS.textSecondary}
-                        strokeWidth={2}
-                      />
-                      <Text style={styles.clearBtnText}>{t('common.clear')}</Text>
-                    </Pressable>
-                    <Text style={styles.panelCatTitle} numberOfLines={1}>
-                      {catLabel}
-                    </Text>
-                    <Text style={styles.panelCatMeta} numberOfLines={1}>
-                      {t('charDesign.singleSelected', { count: hasPick ? 1 : 0 })}
-                    </Text>
-                  </View>
+                      {subcatFilters.map((sub) => {
+                        const active = cloudSubcategory === sub.id;
+                        const label = getCloudSubcategoryLabelLocalized(sub.id, sub.label, locale);
+                        return (
+                          <SpringPressable
+                            key={sub.id}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                            haptic
+                            onPress={() => onSelectCloudSubcategory(activeCloudSlot, sub.id)}
+                            style={[
+                              styles.subcatChip,
+                              active && {
+                                backgroundColor: accent.container,
+                                borderColor: accent.border,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.subcatChipText,
+                                active && { color: accent.onContainer, fontWeight: '600' },
+                              ]}
+                            >
+                              {label}
+                            </Text>
+                          </SpringPressable>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : (
+                    <View style={styles.panelHeadLeft}>
+                      <Text style={styles.panelCatTitle} numberOfLines={1}>
+                        {catLabel}
+                      </Text>
+                    </View>
+                  )}
 
                   <SpringPressable
                     accessibilityRole="button"
@@ -273,44 +309,6 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                     )}
                   </SpringPressable>
                 </View>
-
-                {subcatFilters.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.subcatRail}
-                  >
-                    {subcatFilters.map((sub) => {
-                      const active = cloudSubcategory === sub.id;
-                      const label = getCloudSubcategoryLabelLocalized(sub.id, sub.label, locale);
-                      return (
-                        <SpringPressable
-                          key={sub.id}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: active }}
-                          haptic
-                          onPress={() => onSelectCloudSubcategory(activeCloudSlot, sub.id)}
-                          style={[
-                            styles.subcatChip,
-                            active && {
-                              backgroundColor: accent.container,
-                              borderColor: accent.border,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.subcatChipText,
-                              active && { color: accent.onContainer, fontWeight: '600' },
-                            ]}
-                          >
-                            {label}
-                          </Text>
-                        </SpringPressable>
-                      );
-                    })}
-                  </ScrollView>
-                ) : null}
 
                 {cloudLoading && cloudItems.length === 0 ? (
                   <ScrollView
@@ -444,46 +442,42 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
             const isLocked = Boolean(draft.locks[activeCategory.id]);
             const catLabel = getCharacterCategoryLabel(activeCategory, locale);
             const metaText =
-              activeCategory.max > 1
-                ? t('charDesign.multiSelected', {
-                    count: pickedVals.length,
-                    max: activeCategory.max,
-                  })
-                : t('charDesign.singleSelected', { count: pickedVals.length });
+              activeCategory.max > 1 ? `${pickedVals.length}/${activeCategory.max}` : '';
 
             return (
               <>
                 <View style={styles.panelHead}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('charDesign.removeDimA11y', {
+                      label: catLabel,
+                    })}
+                    disabled={pickedVals.length === 0}
+                    onPress={() => onClearCategory(activeCategory.id)}
+                    style={[
+                      styles.clearBtn,
+                      pickedVals.length === 0 && styles.clearBtnDisabled,
+                    ]}
+                  >
+                    <RotateCcw
+                      size={16}
+                      color={
+                        pickedVals.length === 0
+                          ? COLORS.textSecondary
+                          : COLORS.textPrimary
+                      }
+                      strokeWidth={2}
+                    />
+                  </Pressable>
                   <View style={styles.panelHeadLeft}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t('charDesign.removeDimA11y', {
-                        label: catLabel,
-                      })}
-                      disabled={pickedVals.length === 0}
-                      onPress={() => onClearCategory(activeCategory.id)}
-                      style={[
-                        styles.clearBtn,
-                        pickedVals.length === 0 && styles.clearBtnDisabled,
-                      ]}
-                    >
-                      <RotateCcw
-                        size={14}
-                        color={
-                          pickedVals.length === 0
-                            ? COLORS.textSecondary
-                            : COLORS.textPrimary
-                        }
-                        strokeWidth={2}
-                      />
-                      <Text style={styles.clearBtnText}>{t('common.clear')}</Text>
-                    </Pressable>
                     <Text style={styles.panelCatTitle} numberOfLines={1}>
                       {catLabel}
                     </Text>
-                    <Text style={styles.panelCatMeta} numberOfLines={1}>
-                      {metaText}
-                    </Text>
+                    {metaText ? (
+                      <Text style={styles.panelCatMeta} numberOfLines={1}>
+                        {metaText}
+                      </Text>
+                    ) : null}
                   </View>
 
                   <SpringPressable

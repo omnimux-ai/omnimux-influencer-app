@@ -1137,8 +1137,6 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'charDesign.tierShort': 'Type',
   'charDesign.dimCount': '{{count}} categories',
   'charDesign.lockedCount': '{{count}} locked',
-  'charDesign.multiSelected': '{{count}}/{{max}} picked',
-  'charDesign.singleSelected': '{{count}} picked',
   'charDesign.lockDimA11y': 'Lock {{label}}',
   'charDesign.unlockDimA11y': 'Unlock {{label}}',
   'charDesign.removeDimA11y': 'Remove {{label}}',

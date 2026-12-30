@@ -1135,8 +1135,6 @@ export const ZH_CN_MESSAGES = {
   'charDesign.tierShort': '类型',
   'charDesign.dimCount': '{{count}} 项维度',
   'charDesign.lockedCount': '{{count}} 项已锁',
-  'charDesign.multiSelected': '已选 {{count}}/{{max}}',
-  'charDesign.singleSelected': '{{count}} 项已选',
   'charDesign.lockDimA11y': '锁定{{label}}',
   'charDesign.unlockDimA11y': '解锁{{label}}',
   'charDesign.removeDimA11y': '移除{{label}}',
