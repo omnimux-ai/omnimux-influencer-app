@@ -1,3 +1,4 @@
+import { fromCnWireModelId } from './cn-model-compliance';
 import {
   getIdentityModelMeta,
   getViewModeSpec,
@@ -373,7 +374,7 @@ export function parseGatewayCapabilities(
     styleExtract = {
       model:
         typeof styleExtractObj.model === 'string' && styleExtractObj.model.trim()
-          ? styleExtractObj.model.trim()
+          ? fromCnWireModelId(styleExtractObj.model.trim())
           : STYLE_EXTRACT_MODEL,
       modelVersion:
         typeof styleExtractObj.model_version === 'string' && styleExtractObj.model_version.trim()
@@ -415,7 +416,7 @@ export function parseGatewayCapabilities(
   for (const row of rawModels) {
     if (!row || typeof row !== 'object') continue;
     const obj = row as Record<string, unknown>;
-    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const id = fromCnWireModelId(typeof obj.id === 'string' ? obj.id.trim() : '');
     if (!id) continue;
     const meta = getIdentityModelMeta(id);
     const rawResolutions = Array.isArray(obj.resolutions)
@@ -468,7 +469,7 @@ export function parseGatewayCapabilities(
     for (const row of rawStylingModels) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const id = fromCnWireModelId(typeof obj.id === 'string' ? obj.id.trim() : '');
       if (!id) continue;
       const rawResolutions = Array.isArray(obj.resolutions)
         ? obj.resolutions.filter(
@@ -546,7 +547,7 @@ export function parseGatewayCapabilities(
         : {}),
       defaultModel:
         typeof stylingObj.default_model === 'string' && stylingObj.default_model
-          ? stylingObj.default_model
+          ? fromCnWireModelId(stylingObj.default_model)
           : 'gpt-image-2.6',
       ...(validModes.length > 0 ? { modes: validModes } : {}),
       aspectRatios:
@@ -631,7 +632,15 @@ function isMotionMode(val: unknown): val is MotionMode {
 
 export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
   const rawArtifacts = task.artifacts;
-  const input = task.input && typeof task.input === 'object' ? task.input : undefined;
+  const rawInput = task.input && typeof task.input === 'object' ? task.input : undefined;
+  const canonicalInputModel =
+    rawInput && typeof rawInput.model === 'string' && rawInput.model.trim()
+      ? fromCnWireModelId(rawInput.model.trim())
+      : undefined;
+  const input =
+    rawInput && canonicalInputModel && canonicalInputModel !== rawInput.model
+      ? { ...rawInput, model: canonicalInputModel }
+      : rawInput;
 
   const mode = task.mode ?? (isMotionMode(input?.mode) ? input.mode : undefined);
   const durationSec = task.duration_sec ?? input?.duration_sec;
@@ -775,6 +784,7 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
 
   return {
     ...task,
+    ...(input !== undefined && input !== task.input ? { input } : {}),
     title: task.title || fallbackTitle,
     progress,
     ...(mode !== undefined ? { mode } : {}),
@@ -1007,7 +1017,7 @@ export function buildIdentityFromCompletedTask(task: InfluencerTask): StreamerId
   }
 
   const newId = `gw_${task.task_id}`;
-  const modelId = task.input?.model || 'gpt-image-2.6';
+  const modelId = fromCnWireModelId(task.input?.model || 'gpt-image-2.6');
   const viewMode = task.input?.view_mode ?? 'portrait';
   const viewSpec = getViewModeSpec(viewMode);
   const multiviewAsset =
@@ -1336,7 +1346,7 @@ function readOptionModelId(
   if (!optionsPayload || typeof optionsPayload !== 'object') return null;
   for (const k of keys) {
     const v = optionsPayload[k];
-    if (typeof v === 'string' && v.trim()) return v.trim().toLowerCase();
+    if (typeof v === 'string' && v.trim()) return fromCnWireModelId(v.trim()).toLowerCase();
   }
   return null;
 }
@@ -1545,7 +1555,7 @@ function collectOptionsModelEntries(
     for (const row of rawModels) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const id = fromCnWireModelId(typeof obj.id === 'string' ? obj.id.trim() : '');
       const bq = obj.billing_quote;
       if (!id || !bq || typeof bq !== 'object' || Array.isArray(bq)) continue;
       entries.push({
@@ -1686,7 +1696,7 @@ export function extractGatewayPricing(
     for (const row of charModels) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const modelId = String(obj.id ?? '').trim().toLowerCase();
+      const modelId = fromCnWireModelId(String(obj.id ?? '').trim()).toLowerCase();
       if (!modelId || obj.available === false) continue;
       const parsed = parseImageQuoteFromBillingQuote(obj.billing_quote, {
         useScopedGroup: true,
@@ -1746,7 +1756,9 @@ export function extractGatewayPricing(
     for (const row of candidates) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const modelId = String(obj.model_name ?? obj.id ?? obj.name ?? '').toLowerCase();
+      const modelId = fromCnWireModelId(
+        String(obj.model_name ?? obj.id ?? obj.name ?? '').trim(),
+      ).toLowerCase();
       if (!modelId) continue;
 
       const bq = obj.billing_quote as Record<string, unknown> | undefined;
@@ -1867,7 +1879,7 @@ export function extractGatewayImageModelPrices(
     for (const row of candidates) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const rawId = String(obj.model_name ?? obj.id ?? obj.name ?? '').trim();
+      const rawId = fromCnWireModelId(String(obj.model_name ?? obj.id ?? obj.name ?? '').trim());
       if (!rawId) continue;
       const parsed = parseImageQuoteFromBillingQuote(obj.billing_quote, {
         useScopedGroup: false,
@@ -1932,7 +1944,7 @@ export function extractGatewayVersionedImagePrices(
     for (const row of candidates) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const rawId = String(obj.model_name ?? obj.id ?? obj.name ?? '').trim();
+      const rawId = fromCnWireModelId(String(obj.model_name ?? obj.id ?? obj.name ?? '').trim());
       if (!rawId) continue;
       const parsed = parseImageQuoteFromBillingQuote(obj.billing_quote, {
         useScopedGroup: false,
@@ -2011,9 +2023,9 @@ export function extractGatewayVideoResolutionPrices(
     for (const row of candidates) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const modelId = String(obj.model_name ?? obj.id ?? obj.name ?? '')
-        .trim()
-        .toLowerCase();
+      const modelId = fromCnWireModelId(
+        String(obj.model_name ?? obj.id ?? obj.name ?? '').trim(),
+      ).toLowerCase();
       if (!modelId) continue;
 
       const bq = obj.billing_quote as Record<string, unknown> | undefined;

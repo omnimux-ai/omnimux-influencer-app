@@ -159,7 +159,7 @@ export const DEFAULT_IDENTITY_MODEL_ID: IdentityImageModelId = 'gpt-image-2.6';
 export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
   {
     id: 'gpt-image-2.6',
-    label: '全能生图 2.6',
+    label: 'Om Image 2.6',
     tag: '强排版',
     available: true,
     versions: ['flare', 'sunburst'],
@@ -172,7 +172,7 @@ export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
   },
   {
     id: 'nano-banana-3',
-    label: '香蕉生图 3',
+    label: 'Om Banana 3',
     tag: '旗舰均衡',
     available: true,
     supportsReference: true,
@@ -183,7 +183,7 @@ export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
   },
   {
     id: 'nano-banana-2-lite',
-    label: '香蕉生图 2 Lite',
+    label: 'Om Banana 2 Lite',
     tag: '轻量锁脸',
     available: true,
     supportsReference: true,
@@ -194,7 +194,7 @@ export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
   },
   {
     id: 'nano-banana-2-1',
-    label: '香蕉生图 2.1',
+    label: 'Om Banana 2.1',
     tag: '高清文生',
     available: true,
     supportsReference: false,
@@ -205,7 +205,7 @@ export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
   },
   {
     id: 'nano-banana-2',
-    label: '香蕉生图 2',
+    label: 'Om Banana 2',
     tag: '快速试妆',
     available: true,
     supportsReference: true,
@@ -216,7 +216,7 @@ export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
   },
   {
     id: 'nano-banana-pro',
-    label: '香蕉生图 Pro',
+    label: 'Om Banana Pro',
     tag: '高清写实',
     available: true,
     supportsReference: true,

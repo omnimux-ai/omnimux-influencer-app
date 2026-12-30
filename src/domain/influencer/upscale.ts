@@ -1,5 +1,6 @@
 import type { DataMode } from '@/config/env';
 import type { AppLocale } from './app-edition';
+import { fromCnWireModelId } from './cn-model-compliance';
 import {
   inferLocalWorkFileExtension,
   isLocalImportedTask,
@@ -635,7 +636,8 @@ export function parseUpscaleCapabilities(
     for (const row of rawModels) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const id = fromCnWireModelId(rawId);
       if (!id) continue;
       const fallback = DEFAULT_VIDEO_UPSCALE_OPTIONS.models.find((m) => m.id === id);
       const resolutions = readStrArray(obj.resolutions);
@@ -674,7 +676,7 @@ export function parseUpscaleCapabilities(
     videoUpscale = {
       defaultModel:
         typeof rawVideo.default_model === 'string' && rawVideo.default_model
-          ? rawVideo.default_model
+          ? fromCnWireModelId(rawVideo.default_model)
           : DEFAULT_VIDEO_UPSCALE_OPTIONS.defaultModel,
       maxInputBytes: readNum(rawVideo.max_input_bytes) ?? DEFAULT_VIDEO_UPSCALE_OPTIONS.maxInputBytes,
       maxInputSeconds: readNum(rawVideo.max_input_seconds) ?? DEFAULT_VIDEO_UPSCALE_OPTIONS.maxInputSeconds,
@@ -694,7 +696,8 @@ export function parseUpscaleCapabilities(
     for (const row of rawModels) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const id = fromCnWireModelId(rawId);
       if (!id) continue;
       const fallback = DEFAULT_IMAGE_UPSCALE_OPTIONS.models.find((m) => m.id === id);
       const resolutions = readStrArray(obj.resolutions);
@@ -724,7 +727,7 @@ export function parseUpscaleCapabilities(
     imageUpscale = {
       defaultModel:
         typeof rawImage.default_model === 'string' && rawImage.default_model
-          ? rawImage.default_model
+          ? fromCnWireModelId(rawImage.default_model)
           : DEFAULT_IMAGE_UPSCALE_OPTIONS.defaultModel,
       models: models.length > 0 ? models : DEFAULT_IMAGE_UPSCALE_OPTIONS.models.map((m) => ({ ...m, available: false })),
     };

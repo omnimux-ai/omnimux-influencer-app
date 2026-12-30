@@ -825,7 +825,7 @@ describe('live gateway domain adapters', () => {
     expect(caps.identityModels).toHaveLength(3);
     expect(caps.identityModels?.[0]).toMatchObject({
       id: 'nano-banana-2-lite',
-      label: '香蕉生图 2 Lite',
+      label: 'Om Banana 2 Lite',
       tag: '轻量锁脸',
       supportsReference: true,
       resolutions: ['1K'],
@@ -833,7 +833,7 @@ describe('live gateway domain adapters', () => {
     });
     expect(caps.identityModels?.[1]).toMatchObject({
       id: 'nano-banana-2-1',
-      label: '香蕉生图 2.1',
+      label: 'Om Banana 2.1',
       tag: '高清文生',
       supportsReference: false,
       maxReferenceImages: 0,
@@ -860,7 +860,7 @@ describe('live gateway domain adapters', () => {
       },
       artifacts: [{ key: 'image', type: 'image', content_url: 'https://files.omnimux.ai/nb-lite.png' }],
     });
-    expect(nbLiteTask.params).toEqual(['双图建档', '香蕉生图 2 Lite', '1K']);
+    expect(nbLiteTask.params).toEqual(['双图建档', 'Om Banana 2 Lite', '1K']);
 
     const designTask = normalizeGatewayTask({
       task_id: 'char_design_1',
@@ -878,7 +878,7 @@ describe('live gateway domain adapters', () => {
       },
       artifacts: [{ key: 'image', type: 'image', content_url: 'https://files.omnimux.ai/mv8.png' }],
     });
-    expect(designTask.params).toEqual(['全景定妆', '香蕉生图 2.1', '2K']);
+    expect(designTask.params).toEqual(['全景定妆', 'Om Banana 2.1', '2K']);
 
     const merged = mergeGatewayCharactersIntoIdentities([], [designTask]);
     expect(merged[0]).toMatchObject({
@@ -1026,7 +1026,7 @@ describe('live gateway domain adapters', () => {
     });
     expect(stylingTask.title).toBe('形象妆造');
     expect(stylingTask.image_uri).toBe('https://files.omnimux.ai/styl.png');
-    expect(stylingTask.params).toEqual(['真人妆造', '全能生图 2.6', 'sunburst', '2K']);
+    expect(stylingTask.params).toEqual(['真人妆造', 'Om Image 2.6', 'sunburst', '2K']);
 
     const retouchTask = normalizeGatewayTask({
       task_id: 'task_retouch_1',
@@ -1045,7 +1045,7 @@ describe('live gateway domain adapters', () => {
     expect(retouchTask.title).toBe('AI 修图');
     expect(retouchTask.mode).toBeUndefined();
     expect(retouchTask.image_uri).toBe('https://files.omnimux.ai/retouch.png');
-    expect(retouchTask.params).toEqual(['AI 修图', '全能生图 2.6', '1K']);
+    expect(retouchTask.params).toEqual(['AI 修图', 'Om Image 2.6', '1K']);
 
     const renamedRetouch = mergeLocalVideoTaskMetadata([retouchTask], {
       task_retouch_1: { title: '提取服饰', cover: 'https://files.omnimux.ai/cover.png' },

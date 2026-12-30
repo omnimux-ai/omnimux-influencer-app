@@ -170,35 +170,35 @@ describe('identity-design domain rules', () => {
     expect(allUnavailable.every((m) => !m.eligible && m.disabledReason === '当前不可用')).toBe(true);
   });
 
-  it('uses localized Chinese display aliases for foreign image models while keeping domestic names unchanged', () => {
+  it('uses Om compliance aliases for foreign image models while keeping domestic names unchanged', () => {
     const models = resolveSelectableIdentityModels({ refCount: 0, viewMode: 'turnaround_3' });
     const labels = Object.fromEntries(models.map((m) => [m.id, m.label]));
-    expect(labels['gpt-image-2.6']).toBe('全能生图 2.6');
-    expect(labels['nano-banana-3']).toBe('香蕉生图 3');
-    expect(labels['nano-banana-2-lite']).toBe('香蕉生图 2 Lite');
-    expect(labels['nano-banana-2-1']).toBe('香蕉生图 2.1');
-    expect(labels['nano-banana-2']).toBe('香蕉生图 2');
-    expect(labels['nano-banana-pro']).toBe('香蕉生图 Pro');
+    expect(labels['gpt-image-2.6']).toBe('Om Image 2.6');
+    expect(labels['nano-banana-3']).toBe('Om Banana 3');
+    expect(labels['nano-banana-2-lite']).toBe('Om Banana 2 Lite');
+    expect(labels['nano-banana-2-1']).toBe('Om Banana 2.1');
+    expect(labels['nano-banana-2']).toBe('Om Banana 2');
+    expect(labels['nano-banana-pro']).toBe('Om Banana Pro');
     expect(labels['seedream-5-5']).toBe('Seedream 5.5');
     for (const label of Object.values(labels)) {
-      expect(label).not.toMatch(/GPT Image|Nano Banana|Gemini|Sunburst/i);
+      expect(label).not.toMatch(/GPT Image|Nano Banana|Gemini|Sunburst|全能生图|香蕉生图/i);
     }
-    expect(getIdentityModelMeta('gpt-image-2.5-sunburst').label).toBe('全能生图 2.5 经典');
-    expect(getIdentityModelMeta('gpt-image-2.5').label).toBe('全能生图 2.5');
-    expect(getIdentityModelMeta(undefined).label).toBe('全能生图 2.6');
+    expect(getIdentityModelMeta('gpt-image-2.5-sunburst').label).toBe('Om Image 2.5 Classic');
+    expect(getIdentityModelMeta('gpt-image-2.5').label).toBe('Om Image 2.5');
+    expect(getIdentityModelMeta(undefined).label).toBe('Om Image 2.6');
   });
 
   it('supports nano-banana-2-lite (1K with refs) and nano-banana-2-1 (1K/2K text-only) resolution & credit quotes', () => {
     const models = resolveSelectableIdentityModels({ refCount: 0, viewMode: 'turnaround_3' });
     const lite = models.find((m) => m.id === 'nano-banana-2-lite')!;
     const nb21 = models.find((m) => m.id === 'nano-banana-2-1')!;
-    expect(lite.label).toBe('香蕉生图 2 Lite');
+    expect(lite.label).toBe('Om Banana 2 Lite');
     expect(lite.tag).toBe('轻量锁脸');
     expect(lite.supportsReference).toBe(true);
     expect(lite.maxReferenceImages).toBe(4);
     expect(resolveDefaultResolutionForSelection('turnaround_3', lite)).toBe('1K');
 
-    expect(nb21.label).toBe('香蕉生图 2.1');
+    expect(nb21.label).toBe('Om Banana 2.1');
     expect(nb21.tag).toBe('高清文生');
     expect(nb21.supportsReference).toBe(false);
     expect(nb21.maxReferenceImages).toBe(0);

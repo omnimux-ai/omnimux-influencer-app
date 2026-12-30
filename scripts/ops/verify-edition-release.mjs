@@ -14,7 +14,7 @@
  *     against the selected edition contract before archiving or exporting.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readdirSync, existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatDiagnostics } from './diagnostics.mjs';
@@ -99,6 +99,211 @@ const REAL_APPLE_APP_ID_RE = /^[A-Z0-9]{10}\.com\.starmiro\.app$/;
 const AASA_PLACEHOLDER_APP_ID = 'REPLACE_WITH_APPLE_TEAM_ID.com.starmiro.app';
 const WECHAT_APP_ID_RE = /^wx[0-9a-fA-F]{16}$/;
 const WECHAT_SDK_PLUGIN_PATH = './scripts/expo/with-wechat-opensdk.cjs';
+const CN_FORBIDDEN_MODEL_TERMS = Object.freeze([
+  'openai',
+  'gpt',
+  'chatgpt',
+  'google',
+  'nano banana',
+  'nano-banana',
+  'gemini',
+  'anthropic',
+  'claude',
+  'midjourney',
+  'grok',
+  'xai',
+  'flux',
+  'suno',
+  'elevenlabs',
+  'whisper',
+  'topaz',
+  'lyria',
+  'sora',
+  'veo',
+  'sunburst',
+]);
+const CN_RETIRED_MODEL_TERMS = Object.freeze(['全能生图', '香蕉生图']);
+const CN_WIRE_ID_RE = /^om-[a-z0-9.-]+-cn$/;
+
+function findForbiddenCnModelTerm(value) {
+  const s = String(value ?? '').trim();
+  if (!s) return null;
+  for (const term of CN_RETIRED_MODEL_TERMS) {
+    if (s.includes(term)) return term;
+  }
+  for (const term of CN_FORBIDDEN_MODEL_TERMS) {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'i').test(s)) {
+      return term;
+    }
+  }
+  return null;
+}
+
+function parseObjectStringEntries(blockText) {
+  const cleaned = blockText.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const entries = [];
+  const re = /(?:'([^']+)'|"([^"]+)"|([a-zA-Z0-9_$-]+))\s*:\s*(?:'([^']*)'|"([^"]*)")/g;
+  let match;
+  while ((match = re.exec(cleaned)) !== null) {
+    entries.push([match[1] ?? match[2] ?? match[3], match[4] ?? match[5]]);
+  }
+  return entries;
+}
+
+function walkRuntimeFiles(dir, out = []) {
+  if (!existsSync(dir)) return out;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === '__tests__' || entry.name === 'node_modules') continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkRuntimeFiles(full, out);
+    } else if (
+      /\.(?:ts|tsx|js|jsx|mjs)$/.test(entry.name) &&
+      !/\.test\.(?:ts|tsx|js|jsx|mjs)$/.test(entry.name)
+    ) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+export function checkCnModelNamingCompliance(repoRoot) {
+  const root = resolve(repoRoot);
+  const problems = [];
+  const complianceRel = 'src/domain/influencer/cn-model-compliance.ts';
+  const compliancePath = join(root, complianceRel);
+  if (!existsSync(compliancePath)) {
+    problems.push({
+      rule: 'cn-model-compliance-missing',
+      target: complianceRel,
+      observed: 'missing',
+      constraint: `${complianceRel} must define the CN Om model naming and wire-alias SSOT.`,
+      fix: `Create ${complianceRel}.`,
+    });
+  } else {
+    const src = readFileSync(compliancePath, 'utf8');
+    const dispMatch = src.match(/CN_MODEL_DISPLAY_BY_ID[^=]*=\s*Object\.freeze\(\{([\s\S]*?)\}\);/);
+    const wireMatch = src.match(/CN_MODEL_WIRE_BY_ID[^=]*=\s*Object\.freeze\(\{([\s\S]*?)\}\);/);
+    const dispEntries = dispMatch ? parseObjectStringEntries(dispMatch[1]) : [];
+    const wireEntries = wireMatch ? parseObjectStringEntries(wireMatch[1]) : [];
+    if (dispEntries.length === 0 || wireEntries.length === 0) {
+      problems.push({
+        rule: 'cn-model-compliance-empty',
+        target: complianceRel,
+        observed: `display=${dispEntries.length}, wire=${wireEntries.length}`,
+        constraint: 'CN_MODEL_DISPLAY_BY_ID and CN_MODEL_WIRE_BY_ID must both be non-empty.',
+        fix: `Populate both lookup maps in ${complianceRel}.`,
+      });
+    } else {
+      const dispKeys = dispEntries.map(([k]) => k).sort();
+      const wireKeys = wireEntries.map(([k]) => k).sort();
+      if (JSON.stringify(dispKeys) !== JSON.stringify(wireKeys)) {
+        problems.push({
+          rule: 'cn-model-compliance-key-drift',
+          target: complianceRel,
+          observed: `display=${dispKeys.join(',')} wire=${wireKeys.join(',')}`,
+          constraint: 'CN_MODEL_DISPLAY_BY_ID and CN_MODEL_WIRE_BY_ID must share identical canonical keys.',
+          fix: `Align keys across both maps in ${complianceRel}.`,
+        });
+      }
+      for (const [key, label] of dispEntries) {
+        const hit = findForbiddenCnModelTerm(label);
+        if (hit || !label.startsWith('Om ')) {
+          problems.push({
+            rule: 'cn-model-display-invalid',
+            target: `${complianceRel}:${key}`,
+            observed: label,
+            constraint: 'CN overseas model display names must start with "Om " and contain no forbidden or legacy terms.',
+            fix: `Rename "${key}" to an approved "Om <Core> <Version>" display name.`,
+          });
+        }
+      }
+      for (const [key, wireId] of wireEntries) {
+        if (!CN_WIRE_ID_RE.test(wireId)) {
+          problems.push({
+            rule: 'cn-model-wire-invalid',
+            target: `${complianceRel}:${key}`,
+            observed: wireId,
+            constraint: 'CN wire aliases must match /^om-[a-z0-9.-]+-cn$/.',
+            fix: `Update wire alias for "${key}" to the approved om-*-cn form.`,
+          });
+        }
+      }
+    }
+  }
+
+  const labelBlocks = [
+    {
+      rel: 'src/domain/influencer/identity-design.ts',
+      extract: (text) => text.match(/export const DEFAULT_IDENTITY_MODELS[^=]*=\s*\[([\s\S]*?)\n\];/)?.[1] ?? '',
+    },
+    {
+      rel: 'src/domain/influencer/pricing.ts',
+      extract: (text) => text.match(/const MODEL_META_BY_ID[^=]*=\s*\{([\s\S]*?)\n\};[\s\S]*?const MODEL_META_EN_BY_ID/)?.[1] ?? '',
+    },
+  ];
+  for (const spec of labelBlocks) {
+    const full = join(root, spec.rel);
+    if (!existsSync(full)) {
+      problems.push({
+        rule: 'cn-model-label-file-missing',
+        target: spec.rel,
+        observed: 'missing',
+        constraint: `Expected CN model label source file ${spec.rel} to exist.`,
+        fix: `Restore ${spec.rel} or update verify-edition-release.mjs if intentionally moved.`,
+      });
+      continue;
+    }
+    const block = spec.extract(readFileSync(full, 'utf8'));
+    if (!block) {
+      problems.push({
+        rule: 'cn-model-label-block-unparsed',
+        target: spec.rel,
+        observed: 'missing block',
+        constraint: `Expected CN model label table in ${spec.rel}.`,
+        fix: `Keep the CN model label table parseable in ${spec.rel}.`,
+      });
+      continue;
+    }
+    const labelRe = /label:\s*(?:'([^']*)'|"([^"]*)")/g;
+    let m;
+    while ((m = labelRe.exec(block)) !== null) {
+      const label = m[1] ?? m[2];
+      const hit = findForbiddenCnModelTerm(label);
+      if (hit) {
+        problems.push({
+          rule: 'cn-model-forbidden-label',
+          target: spec.rel,
+          observed: label,
+          constraint: `CN model label must not contain forbidden or retired term "${hit}".`,
+          fix: `Replace "${label}" with the approved Om alias in ${spec.rel}.`,
+        });
+      }
+    }
+  }
+
+  for (const dirName of ['src', 'app']) {
+    for (const file of walkRuntimeFiles(join(root, dirName))) {
+      const rel = file.slice(root.length + 1).replace(/\\/g, '/');
+      if (rel === complianceRel) continue;
+      const content = readFileSync(file, 'utf8');
+      for (const term of CN_RETIRED_MODEL_TERMS) {
+        if (content.includes(term)) {
+          problems.push({
+            rule: 'cn-model-retired-label',
+            target: rel,
+            observed: term,
+            constraint: `Runtime code must not contain retired CN alias "${term}".`,
+            fix: `Replace "${term}" with the approved "Om ..." label in ${rel}.`,
+          });
+        }
+      }
+    }
+  }
+
+  return { ok: problems.length === 0, problems };
+}
 
 function readJsonFile(fullPath, relPath, problems, rulePrefix) {
   if (!existsSync(fullPath)) {
@@ -968,6 +1173,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 
     const aasaCheck = checkGlobalLandingAasaPlaceholder(args.cwd);
     problems.push(...aasaCheck.problems);
+
+    const cnNamingCheck = checkCnModelNamingCompliance(args.cwd);
+    problems.push(...cnNamingCheck.problems);
 
     if (easCheck.eas) {
       const checks = [
