@@ -297,6 +297,82 @@ describe('live gateway domain adapters', () => {
       { default: { ratio: 1 } },
     );
     expect(parsedWithGpt26.characterUnitPriceUsd).toBe(0.022);
+
+    const sunburstFirstRows = [
+      {
+        model_name: 'gpt-image-2.6',
+        model_price: 0,
+        billing_quote: {
+          kind: 'tiered',
+          unit: 'image',
+          tiers: [
+            { tier: 'sunburst_2k', when: { version: 'sunburst', resolution: '2K' }, base_usd: 0.6 },
+            { tier: 'sunburst_1k', when: { version: 'sunburst', resolution: '1K' }, base_usd: 0.4 },
+            { tier: 'flare_2k', when: { version: 'flare', resolution: '2K' }, base_usd: 0.08 },
+            { tier: 'flare_1k', when: { version: 'flare', resolution: '1K' }, base_usd: 0.04 },
+          ],
+        },
+      },
+    ];
+    expect(extractGatewayPricing(sunburstFirstRows, { default: { ratio: 1 } }).characterUnitPriceUsd).toBe(0.08);
+
+    const officialFirstRows = [
+      {
+        model_name: 'gpt-image-2.6',
+        model_price: 0,
+        billing_quote: {
+          kind: 'tiered',
+          unit: 'image',
+          tiers: [
+            { tier: 'official_2k', when: { route: 'official', resolution: '2K' }, base_usd: 0.2 },
+            { tier: 'ext_2k', when: { route: 'ext', resolution: '2K' }, base_usd: 0.05 },
+          ],
+        },
+      },
+    ];
+    expect(extractGatewayPricing(officialFirstRows, { default: { ratio: 1 } }).characterUnitPriceUsd).toBe(0.05);
+
+    const sunburstOnlyRows = [
+      {
+        model_name: 'gpt-image-2.6',
+        model_price: 0,
+        billing_quote: {
+          kind: 'tiered',
+          unit: 'image',
+          tiers: [
+            { tier: 'sunburst_2k', when: { version: 'sunburst', resolution: '2K' }, base_usd: 0.6 },
+            { tier: 'sunburst_1k', when: { version: 'sunburst', resolution: '1K' }, base_usd: 0.4 },
+          ],
+        },
+      },
+    ];
+    expect(extractGatewayPricing(sunburstOnlyRows, { default: { ratio: 1 } }).characterUnitPriceUsd).toBe(0.6);
+
+    const liveOptionsOverride = extractGatewayPricing(
+      sunburstFirstRows,
+      { default: { ratio: 1 } },
+      {
+        character: {
+          models: [
+            {
+              id: 'gpt-image-2.6',
+              available: true,
+              billing_quote: {
+                kind: 'tiered',
+                unit: 'image',
+                groups: {
+                  default: {
+                    ratio: 1,
+                    tiers: [{ tier: 'flare_2k', when: { version: 'flare', resolution: '2K' }, unit_usd: 0.022 }],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    );
+    expect(liveOptionsOverride.characterUnitPriceUsd).toBe(0.022);
   });
 
   it('extracts magi-2 pricing over legacy seedance models, parses capabilities, and hydrates tasks', () => {
