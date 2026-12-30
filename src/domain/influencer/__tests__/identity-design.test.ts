@@ -156,8 +156,9 @@ describe('identity-design domain rules', () => {
     expect(liveMix[0].eligible).toBe(true);
     expect(liveMix[1].eligible).toBe(false);
     expect(liveMix[1].disabledReason).toBe('仅纯描述生图');
-    expect(pickDefaultIdentityModel(liveMix, 'nano-banana-3')?.id).toBe('nano-banana-2-lite');
-    expect(pickDefaultIdentityModel(liveMix, 'nano-banana-2-1')?.id).toBe('nano-banana-2-lite');
+    expect(pickDefaultIdentityModel(liveMix, 'nano-banana-3')).toBeNull();
+    expect(pickDefaultIdentityModel(liveMix, 'nano-banana-2-1')).toBeNull();
+    expect(pickDefaultIdentityModel(liveMix, 'nano-banana-2-lite')?.id).toBe('nano-banana-2-lite');
 
     // Keeps disabled models visible with reason if zero models are available
     const allUnavailable = resolveSelectableIdentityModels({
@@ -563,9 +564,8 @@ describe('identity-design domain rules', () => {
     );
 
     const liveWithout26 = liveOtherFirst.filter((m) => m.id !== 'gpt-image-2.6');
-    expect(pickDefaultIdentityModel(liveWithout26, DEFAULT_IDENTITY_MODEL_ID)?.id).toBe(
-      'nano-banana-2-lite',
-    );
+    expect(pickDefaultIdentityModel(liveWithout26, DEFAULT_IDENTITY_MODEL_ID)).toBeNull();
+    expect(pickDefaultIdentityModel(liveWithout26)).toBeNull();
 
     const liveWith26Unavailable = resolveSelectableIdentityModels({
       gatewayModels: liveOtherFirst.map((m) =>
@@ -575,8 +575,8 @@ describe('identity-design domain rules', () => {
       viewMode: 'dual_sheet',
     });
     expect(
-      pickDefaultIdentityModel(liveWith26Unavailable, DEFAULT_IDENTITY_MODEL_ID)?.id,
-    ).toBe('nano-banana-2-lite');
+      pickDefaultIdentityModel(liveWith26Unavailable, DEFAULT_IDENTITY_MODEL_ID),
+    ).toBeNull();
 
     for (const mode of IDENTITY_VIEW_MODES) {
       for (const refs of [0, 1, 4]) {

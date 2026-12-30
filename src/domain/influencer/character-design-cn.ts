@@ -491,42 +491,24 @@ export function getCnCharacterCategory(catId: string): CharacterDesignCategory |
   return CN_CATEGORY_BY_ID.get(catId);
 }
 
-/** Resolves the preferred CN-available reference-capable image model for character design. */
+/** Resolves the CN domestic character design model, locked to gpt-image-2.6 without nano fallback. */
 export function resolveCnCharacterDesignModel(
   identityModels?: readonly IdentityModelOption[],
 ): CnCharacterModelSpec {
-  const refModels = (identityModels ?? []).filter((m) => m.available && m.supportsReference);
-  if (refModels.length === 0) {
+  const gpt26 = (identityModels ?? []).find(
+    (m) => m.id === 'gpt-image-2.6' && m.available && m.supportsReference,
+  );
+  if (!gpt26) {
     return { modelId: 'gpt-image-2.6', modelVersion: 'flare', resolution: '1K' };
   }
-  const preferOrder: readonly IdentityImageModelId[] = [
-    'gpt-image-2.6',
-    'nano-banana-3',
-    'nano-banana-2',
-    'nano-banana-pro',
-    'nano-banana-2-lite',
-  ];
-  for (const preferred of preferOrder) {
-    const found = refModels.find((m) => m.id === preferred);
-    if (!found) continue;
-    const resolution: IdentityResolution = found.resolutions?.includes('1K')
-      ? '1K'
-      : found.defaultResolution ?? '1K';
-    const modelVersion =
-      found.id === 'gpt-image-2.6'
-        ? found.defaultVersion ?? 'flare'
-        : found.defaultVersion;
-    return {
-      modelId: found.id,
-      ...(modelVersion ? { modelVersion } : {}),
-      resolution,
-    };
-  }
-  const fallback = refModels[0];
+  const resolution: IdentityResolution = gpt26.resolutions?.includes('1K')
+    ? '1K'
+    : gpt26.defaultResolution ?? '1K';
+  const modelVersion = gpt26.defaultVersion ?? 'flare';
   return {
-    modelId: fallback.id,
-    ...(fallback.defaultVersion ? { modelVersion: fallback.defaultVersion } : {}),
-    resolution: fallback.resolutions?.includes('1K') ? '1K' : fallback.defaultResolution ?? '1K',
+    modelId: 'gpt-image-2.6',
+    modelVersion,
+    resolution,
   };
 }
 

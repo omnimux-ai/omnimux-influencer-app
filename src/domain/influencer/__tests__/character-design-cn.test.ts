@@ -328,6 +328,51 @@ describe('CN domestic character design payload & pricing compiler', () => {
     expect(liveCredits).toBeCloseTo(0.11, 2);
   });
 
+  it('never falls back to nano-banana models when gpt-image-2.6 is absent or unavailable', () => {
+    const onlyNano = resolveCnCharacterDesignModel([
+      {
+        id: 'nano-banana-3',
+        label: '香蕉生图 3',
+        tag: '',
+        available: true,
+        supportsReference: true,
+        maxReferenceImages: 4,
+        resolutions: ['1K', '2K'],
+        defaultResolution: '1K',
+        aspectRatios: ['16:9'],
+      },
+      {
+        id: 'nano-banana-2-lite',
+        label: '香蕉生图 2 Lite',
+        tag: '',
+        available: true,
+        supportsReference: true,
+        maxReferenceImages: 4,
+        resolutions: ['1K'],
+        defaultResolution: '1K',
+        aspectRatios: ['16:9'],
+      },
+      {
+        id: 'gpt-image-2.6',
+        label: '全能生图 2.6',
+        tag: '',
+        available: false,
+        versions: ['flare', 'sunburst'],
+        defaultVersion: 'flare',
+        supportsReference: true,
+        maxReferenceImages: 4,
+        resolutions: ['1K', '2K'],
+        defaultResolution: '1K',
+        aspectRatios: ['16:9'],
+      },
+    ]);
+    expect(onlyNano).toEqual({
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'flare',
+      resolution: '1K',
+    });
+  });
+
   it('keeps Character Design thumbnails free of studio backdrop bars and inner border halos', async () => {
     const bunRuntime = (globalThis as unknown as {
       Bun: { file: (u: URL) => { text: () => Promise<string> } };

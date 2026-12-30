@@ -402,7 +402,10 @@ export function compileStylingRequestPayload(
   }
 
   const models = input.models?.length ? input.models : DEFAULT_STYLING_MODELS;
-  const modelSpec = models.find((m) => m.id === input.modelId) ?? models[0];
+  const modelSpec =
+    models.find((m) => m.id === input.modelId) ??
+    DEFAULT_STYLING_MODELS.find((m) => m.id === input.modelId) ??
+    DEFAULT_STYLING_MODELS[0];
   const effectiveTotalCap = Math.max(
     1,
     Math.min(input.maxTotalImages ?? MAX_STYLING_TOTAL_IMAGES, modelSpec.maxReferenceImages),

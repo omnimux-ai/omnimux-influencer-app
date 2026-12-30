@@ -1776,8 +1776,8 @@ export function extractGatewayPricing(
           let priority = 0;
           if (explicitCharModel && modelId === explicitCharModel) priority = 5;
           else if (modelId === 'gpt-image-2.5-sunburst' || modelId === 'gpt-image-2.5') priority = 4;
-          else if (modelId === 'nano-banana-2-1') priority = 3;
-          else if (modelId === 'gpt-image-2.6') priority = 2;
+          else if (modelId === 'gpt-image-2.6') priority = 3;
+          else if (modelId === 'nano-banana-2-1') priority = 2;
           else if (modelId === 'nano-banana-2-lite') priority = 1;
 
           if (priority > matchedCharPriority) {
