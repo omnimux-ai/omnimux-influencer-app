@@ -572,6 +572,7 @@ describe('CN domestic character design payload & pricing compiler', () => {
     expect(stageSrc).toContain("t('charDesign.selectedCount', { count: totalSelectedCount })");
     expect(stageStylesSrc).toMatch(/selectedMoreBtn:\s*\{[^}]*minWidth:\s*TOUCH_TARGET_MIN/);
     expect(stageStylesSrc).toMatch(/clearBtn:\s*\{[^}]*width:\s*TOUCH_TARGET_MIN[^}]*height:\s*TOUCH_TARGET_MIN/);
+    expect(stageStylesSrc).toMatch(/bottomDock:\s*\{[^}]*\.\.\.SQUIRCLE[^}]*borderTopLeftRadius:\s*RADII\.sheet[^}]*borderTopRightRadius:\s*RADII\.sheet[^}]*overflow:\s*'hidden'/);
     expect(stageStylesSrc).not.toContain('clearBtnText:');
     expect(stageStylesSrc).not.toContain('subcatRail:');
     expect(previewModalSrc).toContain("task.kind === 'styling' || task.kind === 'character'");

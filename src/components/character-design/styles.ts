@@ -330,10 +330,14 @@ export const characterDesignStyles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   bottomDock: {
+    ...SQUIRCLE,
     backgroundColor: COLORS.surfaceCard,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    overflow: 'hidden',
   },
   optionTray: {
-    paddingTop: 6,
+    paddingTop: 12,
     paddingBottom: 8,
     gap: 8,
   },
@@ -619,6 +623,9 @@ export const characterDesignStyles = StyleSheet.create({
   },
   catMenuBar: {
     paddingTop: 6,
+  },
+  catMenuBarCollapsed: {
+    paddingTop: 12,
   },
   catMenuRail: {
     paddingHorizontal: 10,
