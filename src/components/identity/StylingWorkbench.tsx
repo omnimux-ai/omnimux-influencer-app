@@ -2388,6 +2388,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 handleClearActiveCategory={handleClearActiveCategory}
                 handlePickCustomReference={handlePickCustomReference}
                 hasCustomSlotUpload={hasCustomSlotUpload}
+                hasGuideStrip={Boolean(activeGuideStep)}
                 hasRetouchInput={hasRetouchInput}
                 isLiveArtStyleCat={isLiveArtStyleCat}
                 isLiveCloudSlot={isLiveCloudSlot}

@@ -476,7 +476,7 @@ components:
 | `{rounded.card}` | `18px` | 通用内容卡、分组面板、模板卡、人像槽位（需 `SQUIRCLE`） |
 | `{rounded.media}` | `22px` | 首页主/次行动大卡、重点展示卡（需 `SQUIRCLE`） |
 | `{rounded.input}` | `24px` | 大型浮层输入卡（如 `RetouchComposer`）（需 `SQUIRCLE`） |
-| `{rounded.sheet}` | `28px` | `BottomSheetModal` 与 `RemakeStyleDock` 顶圆角（需 `SQUIRCLE`） |
+| `{rounded.sheet}` | `28px` | `BottomSheetModal` 与各创作页底部工具栏/抽屉（`RemakeStyleDock`、形象设计、角色设计）顶圆角（需 `SQUIRCLE`） |
 | `{rounded.pill}` | `999px` | 主/次按钮、筛选胶囊、SegmentedTrack、Toast、图标圆钮 |
 
 3. **光学对齐**：
