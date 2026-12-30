@@ -9,6 +9,7 @@ export const stylingWorkbenchStyles = StyleSheet.create({
   stageArea: {
     flex: 1,
     paddingTop: 8,
+    paddingBottom: 8,
   },
   stageAreaSplit: {
     paddingHorizontal: 12,
@@ -398,12 +399,17 @@ export const stylingWorkbenchStyles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   bottomDock: {
+    ...SQUIRCLE,
     backgroundColor: COLORS.surfaceCard,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    overflow: 'hidden',
   },
   guideStrip: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 8,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderLight,
     flexDirection: 'row',
@@ -459,7 +465,7 @@ export const stylingWorkbenchStyles = StyleSheet.create({
     transform: [{ scale: 0.96 }],
   },
   templateTray: {
-    paddingTop: 6,
+    paddingTop: 12,
     paddingBottom: 6,
     gap: 6,
   },
@@ -671,6 +677,9 @@ export const stylingWorkbenchStyles = StyleSheet.create({
   },
   catMenuBar: {
     paddingTop: 4,
+  },
+  catMenuBarCollapsed: {
+    paddingTop: 12,
   },
   catMenuRail: {
     paddingHorizontal: 10,

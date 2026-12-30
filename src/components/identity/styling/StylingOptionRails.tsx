@@ -127,6 +127,7 @@ export interface StylingOptionRailsProps {
   handleClearActiveCategory: () => void;
   handlePickCustomReference: (slot: StylingRefSlot) => Promise<void>;
   hasCustomSlotUpload: boolean;
+  hasGuideStrip?: boolean;
   hasRetouchInput: boolean;
   isLiveArtStyleCat: boolean;
   isLiveCloudSlot: boolean;
@@ -195,6 +196,7 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
     handleClearActiveCategory,
     handlePickCustomReference,
     hasCustomSlotUpload,
+    hasGuideStrip = false,
     hasRetouchInput,
     isLiveArtStyleCat,
     isLiveCloudSlot,
@@ -307,11 +309,14 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
         })()
       : null;
 
+  const showOptionTray =
+    activeCat !== null &&
+    activeMenuSpec !== null &&
+    activeMenuSpec.id !== STYLING_RETOUCH_CATEGORY_ID;
+
   return (
     <>
-            {activeCat !== null &&
-            activeMenuSpec !== null &&
-            activeMenuSpec.id !== STYLING_RETOUCH_CATEGORY_ID ? (
+            {showOptionTray ? (
               <>
                 <View style={styles.templateTray}>
                   <View
@@ -1335,7 +1340,12 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
               </>
             ) : null}
 
-            <View style={styles.catMenuBar}>
+            <View
+              style={[
+                styles.catMenuBar,
+                !showOptionTray && !hasGuideStrip && styles.catMenuBarCollapsed,
+              ]}
+            >
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}

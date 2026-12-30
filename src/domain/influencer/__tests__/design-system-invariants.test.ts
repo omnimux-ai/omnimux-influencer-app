@@ -1251,4 +1251,113 @@ describe('design-system invariant helper self-tests', () => {
     `;
     expect(findSilentCriticalCatchViolations('src/components/identity/StylingWorkbench.tsx', goodStyling)).toEqual([]);
   });
+
+  it('keeps every creation bottomDock rounded with 28pt continuous squircle top corners', async () => {
+    const inspectBottomDocks = (
+      relPath: string,
+      content: string,
+    ): { count: number; violations: string[] } => {
+      const sf = parseSource(relPath, content);
+      let count = 0;
+      const violations: string[] = [];
+      const isRadiiSheet = (expr: ts.Expression): boolean =>
+        ts.isPropertyAccessExpression(expr) &&
+        ts.isIdentifier(expr.expression) &&
+        expr.expression.text === 'RADII' &&
+        expr.name.text === 'sheet';
+
+      const visit = (node: ts.Node): void => {
+        if (
+          ts.isCallExpression(node) &&
+          ts.isPropertyAccessExpression(node.expression) &&
+          ts.isIdentifier(node.expression.expression) &&
+          node.expression.expression.text === 'StyleSheet' &&
+          node.expression.name.text === 'create' &&
+          node.arguments[0] &&
+          ts.isObjectLiteralExpression(node.arguments[0])
+        ) {
+          for (const entry of node.arguments[0].properties) {
+            if (
+              ts.isPropertyAssignment(entry) &&
+              ts.isIdentifier(entry.name) &&
+              entry.name.text === 'bottomDock' &&
+              ts.isObjectLiteralExpression(entry.initializer)
+            ) {
+              count += 1;
+              let hasSquircle = false;
+              let hasTopLeft = false;
+              let hasTopRight = false;
+              let hasOverflowHidden = false;
+              for (const prop of entry.initializer.properties) {
+                if (
+                  ts.isSpreadAssignment(prop) &&
+                  ts.isIdentifier(prop.expression) &&
+                  prop.expression.text === 'SQUIRCLE'
+                ) {
+                  hasSquircle = true;
+                } else if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name)) {
+                  if (prop.name.text === 'borderTopLeftRadius' && isRadiiSheet(prop.initializer)) {
+                    hasTopLeft = true;
+                  } else if (
+                    prop.name.text === 'borderTopRightRadius' &&
+                    isRadiiSheet(prop.initializer)
+                  ) {
+                    hasTopRight = true;
+                  } else if (
+                    prop.name.text === 'overflow' &&
+                    ts.isStringLiteral(prop.initializer) &&
+                    prop.initializer.text === 'hidden'
+                  ) {
+                    hasOverflowHidden = true;
+                  }
+                }
+              }
+              const missing: string[] = [];
+              if (!hasSquircle) missing.push('...SQUIRCLE');
+              if (!hasTopLeft) missing.push('borderTopLeftRadius: RADII.sheet');
+              if (!hasTopRight) missing.push('borderTopRightRadius: RADII.sheet');
+              if (!hasOverflowHidden) missing.push("overflow: 'hidden'");
+              if (missing.length > 0) {
+                violations.push(
+                  `${relPath}:${lineOf(sf, entry)}: bottomDock missing ${missing.join(', ')}`,
+                );
+              }
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+
+      visit(sf);
+      return { count, violations };
+    };
+
+    const badDock = inspectBottomDocks(
+      'src/components/example/styles.ts',
+      `const styles = StyleSheet.create({ bottomDock: { backgroundColor: COLORS.surfaceCard } });`,
+    );
+    expect(badDock.count).toBe(1);
+    expect(badDock.violations).toHaveLength(1);
+
+    const goodDock = inspectBottomDocks(
+      'src/components/example/styles.ts',
+      `const styles = StyleSheet.create({ bottomDock: { ...SQUIRCLE, backgroundColor: COLORS.surfaceCard, borderTopLeftRadius: RADII.sheet, borderTopRightRadius: RADII.sheet, overflow: 'hidden' } });`,
+    );
+    expect(goodDock).toEqual({ count: 1, violations: [] });
+
+    const files = [...scanRepoFiles('app/**/*.{ts,tsx}'), ...scanRepoFiles('src/components/**/*.{ts,tsx}')]
+      .filter((p) => !p.includes('__tests__') && !p.endsWith('.test.ts') && !p.endsWith('.test.tsx'));
+    let totalCount = 0;
+    const allViolations: string[] = [];
+    for (const relPath of files) {
+      const content = await readRepoText(relPath);
+      if (!content.includes('bottomDock')) continue;
+      const res = inspectBottomDocks(relPath, content);
+      totalCount += res.count;
+      allViolations.push(...res.violations);
+    }
+
+    expect(totalCount).toBeGreaterThanOrEqual(2);
+    expect(allViolations).toEqual([]);
+  });
 });
