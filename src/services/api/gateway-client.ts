@@ -1,4 +1,8 @@
 import { getApiBaseUrl, getAppEdition, getPublicAssetMarket } from '@/config/env';
+import {
+  detectCnWireAliasesSupport,
+  toCnWireModelId,
+} from '@/domain/influencer/cn-model-compliance';
 import type { ContentReportPayload } from '@/domain/influencer/content-report';
 import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import {
@@ -261,6 +265,25 @@ export interface CreateImageUpscalePayload {
 export type CreateUpscalePayload = CreateVideoUpscalePayload | CreateImageUpscalePayload;
 
 const PUBLIC_STYLE_PAGE_SIZE = 24;
+
+let cnWireAliasesEnabled = false;
+
+/** Reports whether the active CN gateway session negotiated `om-*-cn` wire aliases. */
+export function isCnWireAliasesEnabled(): boolean {
+  return cnWireAliasesEnabled;
+}
+
+/** Updates the session wire-alias negotiation flag (intended for deterministic tests). */
+export function setCnWireAliasesEnabledForTest(enabled: boolean): void {
+  cnWireAliasesEnabled = enabled;
+}
+
+function encodeOutboundModel(model?: string): string | undefined {
+  if (!model || !cnWireAliasesEnabled || getAppEdition() !== 'cn') {
+    return model;
+  }
+  return toCnWireModelId(model);
+}
 
 export const gatewayApi = {
   fetchTaxonomy(token: string | null) {
@@ -586,8 +609,20 @@ export const gatewayApi = {
     return requestJson<SelfUserInfo>('/api/user/self', token);
   },
 
-  fetchPricing(token: string | null) {
-    return requestJson<Record<string, unknown> | unknown[]>('/api/pricing', token);
+  async fetchPricing(token: string | null) {
+    const isCn = getAppEdition() === 'cn';
+    const headers = isCn ? { 'X-Omnimux-Wire-Alias': '1' } : undefined;
+    const res = await requestJson<Record<string, unknown> | unknown[]>(
+      '/api/pricing',
+      token,
+      headers ? { headers } : undefined,
+    );
+    if (isCn) {
+      cnWireAliasesEnabled = detectCnWireAliasesSupport(res);
+    } else {
+      cnWireAliasesEnabled = false;
+    }
+    return res;
   },
 
   fetchUserGroups(token: string) {
@@ -623,17 +658,28 @@ export const gatewayApi = {
         },
     opts?: { deviceId?: string },
   ) {
+    const encodedModel =
+      'model' in payload ? encodeOutboundModel(payload.model) : undefined;
+    const outgoing =
+      'model' in payload && encodedModel !== payload.model
+        ? { ...payload, model: encodedModel, surface: payload.surface ?? 'app' }
+        : { ...payload, surface: payload.surface ?? 'app' };
     return requestJson<InfluencerTask>('/api/influencer/v1/characters', token, {
       method: 'POST',
       headers: opts?.deviceId ? { 'X-Starmiro-Device-Id': opts.deviceId } : undefined,
-      body: JSON.stringify({ ...payload, surface: payload.surface ?? 'app' }),
+      body: JSON.stringify(outgoing),
     });
   },
 
   createStyling(token: string, payload: CreateStylingPayload) {
+    const encodedModel = encodeOutboundModel(payload.model);
+    const outgoing =
+      encodedModel !== payload.model
+        ? { ...payload, model: encodedModel, surface: payload.surface ?? 'app' }
+        : { ...payload, surface: payload.surface ?? 'app' };
     return requestJson<InfluencerTask>('/api/influencer/v1/styling', token, {
       method: 'POST',
-      body: JSON.stringify({ ...payload, surface: payload.surface ?? 'app' }),
+      body: JSON.stringify(outgoing),
     });
   },
 
@@ -708,9 +754,14 @@ export const gatewayApi = {
   },
 
   createUpscale(token: string, payload: CreateUpscalePayload) {
+    const encodedModel = encodeOutboundModel(payload.model) ?? payload.model;
+    const outgoing =
+      encodedModel !== payload.model
+        ? { ...payload, model: encodedModel, surface: payload.surface ?? 'app' }
+        : { ...payload, surface: payload.surface ?? 'app' };
     return requestJson<InfluencerTask>('/api/influencer/v1/upscales', token, {
       method: 'POST',
-      body: JSON.stringify({ ...payload, surface: payload.surface ?? 'app' }),
+      body: JSON.stringify(outgoing),
     });
   },
 

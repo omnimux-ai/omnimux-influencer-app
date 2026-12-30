@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  checkCnModelNamingCompliance,
   checkEasEditionProfiles,
   checkGlobalLandingAasaPlaceholder,
   checkResolvedExpoConfig,
@@ -359,4 +360,39 @@ test('CLI --check-env accepts matching edition env and blocks cross-edition mism
   });
   assert.equal(badCnLocale.ok, false);
   assert.ok(badCnLocale.problems.some((p) => p.rule === 'expo-config-forbidden-locale'));
+});
+
+test('checkCnModelNamingCompliance passes on worktree and rejects retired or forbidden CN labels', () => {
+  const real = checkCnModelNamingCompliance(WORKTREE_ROOT);
+  assert.equal(real.ok, true, JSON.stringify(real.problems));
+
+  const dir = mkdtempSync(join(tmpdir(), 'starmiro-cn-naming-test-'));
+  mkdirSync(join(dir, 'src/domain/influencer'), { recursive: true });
+  writeFileSync(
+    join(dir, 'src/domain/influencer/cn-model-compliance.ts'),
+    [
+      "export const CN_MODEL_DISPLAY_BY_ID = Object.freeze({ 'gpt-image-2.6': 'GPT Image 2.6' });",
+      "export const CN_MODEL_WIRE_BY_ID = Object.freeze({ 'nano-banana-3': 'bad-wire' });",
+    ].join('\n'),
+  );
+  writeFileSync(
+    join(dir, 'src/domain/influencer/identity-design.ts'),
+    "export const DEFAULT_IDENTITY_MODELS = [\n  { id: 'gpt-image-2.6', label: '全能生图 2.6' },\n];\n",
+  );
+  writeFileSync(
+    join(dir, 'src/domain/influencer/pricing.ts'),
+    "const MODEL_META_BY_ID = {\n  'nano-banana-3': { label: 'Nano Banana 3' },\n};\nconst MODEL_META_EN_BY_ID = {};\n",
+  );
+  try {
+    const res = checkCnModelNamingCompliance(dir);
+    assert.equal(res.ok, false);
+    const rules = new Set(res.problems.map((p) => p.rule));
+    assert.ok(rules.has('cn-model-compliance-key-drift'));
+    assert.ok(rules.has('cn-model-display-invalid'));
+    assert.ok(rules.has('cn-model-wire-invalid'));
+    assert.ok(rules.has('cn-model-forbidden-label'));
+    assert.ok(rules.has('cn-model-retired-label'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

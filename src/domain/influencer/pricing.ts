@@ -1,4 +1,5 @@
 import type { AppLocale } from './app-edition';
+import { CN_MODEL_DISPLAY_BY_ID, fromCnWireModelId } from './cn-model-compliance';
 import type {
   IdentityImageModelId,
   IdentityModelVersion,
@@ -100,32 +101,32 @@ const MODEL_META_BY_ID: Record<
   { label: string; tag: string; fallbackUsd: Partial<Record<IdentityResolution, number>> & { default: number } }
 > = {
   'nano-banana-3': {
-    label: '香蕉生图 3',
+    label: 'Om Banana 3',
     tag: '旗舰均衡',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
   },
   'gpt-image-2.6': {
-    label: '全能生图 2.6',
+    label: 'Om Image 2.6',
     tag: '强排版',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
   },
   'nano-banana-2-lite': {
-    label: '香蕉生图 2 Lite',
+    label: 'Om Banana 2 Lite',
     tag: '轻量锁脸',
     fallbackUsd: { default: 0.0336, '1K': 0.0336 },
   },
   'nano-banana-2-1': {
-    label: '香蕉生图 2.1',
+    label: 'Om Banana 2.1',
     tag: '高清文生',
     fallbackUsd: { default: 0.034, '1K': 0.034, '2K': 0.051 },
   },
   'nano-banana-2': {
-    label: '香蕉生图 2',
+    label: 'Om Banana 2',
     tag: '快速试妆',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.04 },
   },
   'nano-banana-pro': {
-    label: '香蕉生图 Pro',
+    label: 'Om Banana Pro',
     tag: '高清写实',
     fallbackUsd: { default: 0.06, '1K': 0.06, '2K': 0.06 },
   },
@@ -135,7 +136,7 @@ const MODEL_META_BY_ID: Record<
     fallbackUsd: { default: 0.02, '1K': 0.02, '1.5K': 0.02, '2K': 0.035 },
   },
   'gpt-image-2.5-sunburst': {
-    label: '全能生图 2.5 经典',
+    label: 'Om Image 2.5 Classic',
     tag: '双图标准',
     fallbackUsd: { default: 0.4, '1K': 0.4 },
   },
@@ -163,23 +164,26 @@ export function getIdentityModelMeta(
   tag: string;
   fallbackUsd: Partial<Record<IdentityResolution, number>> & { default: number };
 } {
-  if (modelId && modelId in MODEL_META_BY_ID) {
-    const id = modelId as IdentityImageModelId;
+  const canonicalId = modelId ? fromCnWireModelId(modelId.trim()) : '';
+  if (canonicalId && canonicalId in MODEL_META_BY_ID) {
+    const id = canonicalId as IdentityImageModelId;
     const base = MODEL_META_BY_ID[id];
     if (locale === 'en') {
       return { ...base, ...MODEL_META_EN_BY_ID[id] };
     }
     return base;
   }
-  if (modelId?.trim().toLowerCase() === 'gpt-image-2.5') {
+  const lower = canonicalId.toLowerCase();
+  if (lower === 'gpt-image-2.5') {
     return {
-      label: locale === 'en' ? 'Studio Image 2.5' : '全能生图 2.5',
+      label: locale === 'en' ? 'Studio Image 2.5' : 'Om Image 2.5',
       tag: locale === 'en' ? 'Image Model' : '生图模型',
       fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
     };
   }
+  const mappedCnLabel = locale === 'en' ? undefined : CN_MODEL_DISPLAY_BY_ID[lower];
   return {
-    label: modelId || (locale === 'en' ? 'Studio Image 2.6' : '全能生图 2.6'),
+    label: mappedCnLabel || canonicalId || (locale === 'en' ? 'Studio Image 2.6' : 'Om Image 2.6'),
     tag: locale === 'en' ? 'Image Model' : '生图模型',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
   };

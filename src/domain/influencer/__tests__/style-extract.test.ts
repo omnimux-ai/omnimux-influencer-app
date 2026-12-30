@@ -289,7 +289,7 @@ describe('style-extract domain rules', () => {
       artifacts: [{ type: 'image', content_url: 'https://files.omnimux.ai/acc.png' }],
     });
     expect(extractTask.title).toBe('元素提取');
-    expect(extractTask.params).toEqual(['元素提取', '配饰', '全能生图 2.6']);
+    expect(extractTask.params).toEqual(['元素提取', '配饰', 'Om Image 2.6']);
 
     const historicalStyleTask = normalizeGatewayTask({
       task_id: 'se_task_legacy_style',
@@ -301,7 +301,7 @@ describe('style-extract domain rules', () => {
       artifacts: [{ type: 'image', content_url: 'https://files.omnimux.ai/style.png' }],
     });
     expect(historicalStyleTask.title).toBe('元素提取');
-    expect(historicalStyleTask.params).toEqual(['元素提取', '全能生图 2.6']);
+    expect(historicalStyleTask.params).toEqual(['元素提取', 'Om Image 2.6']);
 
     const tasks: InfluencerTask[] = [
       extractTask,

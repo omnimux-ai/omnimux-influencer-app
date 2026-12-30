@@ -1,5 +1,6 @@
 import type { DataMode } from '@/config/env';
 import type { AppLocale } from './app-edition';
+import { fromCnWireModelId } from './cn-model-compliance';
 import {
   inferLocalWorkFileExtension,
   isLocalImportedTask,
@@ -635,7 +636,8 @@ export function parseUpscaleCapabilities(
     for (const row of rawModels) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const id = fromCnWireModelId(rawId);
       if (!id) continue;
       const fallback = DEFAULT_VIDEO_UPSCALE_OPTIONS.models.find((m) => m.id === id);
       const resolutions = readStrArray(obj.resolutions);
@@ -694,7 +696,8 @@ export function parseUpscaleCapabilities(
     for (const row of rawModels) {
       if (!row || typeof row !== 'object') continue;
       const obj = row as Record<string, unknown>;
-      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const id = fromCnWireModelId(rawId);
       if (!id) continue;
       const fallback = DEFAULT_IMAGE_UPSCALE_OPTIONS.models.find((m) => m.id === id);
       const resolutions = readStrArray(obj.resolutions);

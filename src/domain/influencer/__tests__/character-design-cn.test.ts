@@ -190,7 +190,7 @@ describe('CN domestic character design payload & pricing compiler', () => {
     const modelSpec = resolveCnCharacterDesignModel([
       {
         id: 'gpt-image-2.6',
-        label: '全能生图 2.6',
+        label: 'Om Image 2.6',
         tag: '',
         available: true,
         versions: ['flare', 'sunburst'],
@@ -332,7 +332,7 @@ describe('CN domestic character design payload & pricing compiler', () => {
     const onlyNano = resolveCnCharacterDesignModel([
       {
         id: 'nano-banana-3',
-        label: '香蕉生图 3',
+        label: 'Om Banana 3',
         tag: '',
         available: true,
         supportsReference: true,
@@ -343,7 +343,7 @@ describe('CN domestic character design payload & pricing compiler', () => {
       },
       {
         id: 'nano-banana-2-lite',
-        label: '香蕉生图 2 Lite',
+        label: 'Om Banana 2 Lite',
         tag: '',
         available: true,
         supportsReference: true,
@@ -354,7 +354,7 @@ describe('CN domestic character design payload & pricing compiler', () => {
       },
       {
         id: 'gpt-image-2.6',
-        label: '全能生图 2.6',
+        label: 'Om Image 2.6',
         tag: '',
         available: false,
         versions: ['flare', 'sunburst'],
