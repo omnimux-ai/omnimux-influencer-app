@@ -1273,6 +1273,34 @@ function readVideoBillingQuoteUsdForResolution(
   return null;
 }
 
+function pickPreferredImageTierUsd(
+  tiers: readonly Record<string, unknown>[],
+  targetRes?: '2k' | '1k',
+): number | null {
+  const matching = tiers.filter((t) => {
+    if (readPositiveNumber(t.unit_usd ?? t.base_usd) === null) return false;
+    if (!targetRes) return true;
+    const w = (t.when ?? {}) as Record<string, unknown>;
+    const tierName = String(t.tier ?? '').trim().toLowerCase();
+    const res = String(w.resolution ?? w.size ?? '').trim().toLowerCase();
+    return res === targetRes || tierName === targetRes;
+  });
+  if (matching.length === 0) return null;
+  const picked =
+    matching.find((t) => {
+      const w = (t.when ?? {}) as Record<string, unknown>;
+      const ver = String(w.version ?? '').trim().toLowerCase();
+      const route = String(w.route ?? '').trim().toLowerCase();
+      return ver === 'flare' || route === 'ext';
+    }) ??
+    matching.find((t) => {
+      const w = (t.when ?? {}) as Record<string, unknown>;
+      return String(w.version ?? '').trim() === '';
+    }) ??
+    matching[0];
+  return readPositiveNumber(picked.unit_usd ?? picked.base_usd);
+}
+
 /**
  * Extracts per-image / per-character USD unit price from live `billing_quote`.
  */
@@ -1284,25 +1312,11 @@ function readImageBillingQuoteUsd(billingQuote: unknown): number | null {
   const kind = String(bq.kind ?? '').toLowerCase();
   if (kind === 'tiered' && Array.isArray(bq.tiers)) {
     const tiers = bq.tiers.filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'));
-    const matchTier =
-      tiers.find((t) => {
-        const w = (t.when ?? {}) as Record<string, unknown>;
-        const tierName = String(t.tier ?? '').toLowerCase();
-        const res = String(w.resolution ?? w.size ?? '').toLowerCase();
-        return res === '2k' || tierName === '2k';
-      }) ??
-      tiers.find((t) => {
-        const w = (t.when ?? {}) as Record<string, unknown>;
-        const tierName = String(t.tier ?? '').toLowerCase();
-        const res = String(w.resolution ?? w.size ?? '').toLowerCase();
-        return res === '1k' || tierName === '1k';
-      }) ??
-      tiers[0];
-
-    if (matchTier) {
-      const price = readPositiveNumber(matchTier.unit_usd ?? matchTier.base_usd);
-      if (price !== null) return price;
-    }
+    const price =
+      pickPreferredImageTierUsd(tiers, '2k') ??
+      pickPreferredImageTierUsd(tiers, '1k') ??
+      pickPreferredImageTierUsd(tiers);
+    if (price !== null) return price;
   }
 
   if (kind === 'linear') {
