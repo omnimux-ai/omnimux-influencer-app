@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "ios": {
     "version": "1.0.0",
-    "buildNumber": "6",
+    "buildNumber": "7",
     "updateUrl": null
   },
   "android": {
@@ -15,6 +15,6 @@
     "version": "1.0.0"
   },
   "notes": [
-    "Enabled native Google Sign-In (PKCE), improved email verification sign-in error messages, and localized auth feedback"
+    "Faster Character Design and Look Studio asset loading with bundled thumbnails, expanded caching, and progressive previews; removed inner white and black borders on thumbnail cards; improved invite share copy and foreground reconnect resilience"
   ]
 }
