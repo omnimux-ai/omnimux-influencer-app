@@ -121,20 +121,27 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
     source: string | number;
     label: string;
     isContain?: boolean;
+    contentPosition?: 'top' | 'center';
+    allowSlightHorizontalCover?: boolean;
   }[] = [];
   if (draft.refPhoto) {
     confirmVisuals.push({
       key: 'ref-photo',
       source: draft.refPhoto.uri,
       label: t('charDesign.refThumbLabel'),
+      isContain: false,
+      contentPosition: 'top',
     });
   }
   for (const entry of activeCloudEntries) {
+    const isContain = entry.slot === 'costume' || entry.slot === 'accessory';
     confirmVisuals.push({
       key: `cloud:${entry.slot}:${entry.ref.assetId}`,
       source: entry.ref.thumbUrl ?? entry.ref.imageUrl,
       label: entry.ref.title,
-      isContain: entry.slot === 'costume' || entry.slot === 'accessory',
+      isContain,
+      contentPosition: isContain ? 'center' : 'top',
+      allowSlightHorizontalCover: entry.slot === 'costume',
     });
   }
   for (const item of selectedEntries) {
@@ -151,7 +158,8 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
         key: `${item.cat.id}:${item.opt.id}`,
         source: resolved,
         label: getCharacterOptionLabel(item.opt, locale),
-        isContain: Boolean(localSrc),
+        isContain: false,
+        contentPosition: localSrc ? 'center' : 'top',
       });
     }
   }
@@ -383,12 +391,16 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
                       <AmbientMediaImage
                         source={item.source}
                         fit={item.isContain ? 'ambient-contain' : 'cover'}
-                        contentPosition={item.isContain ? 'center' : 'top'}
-                        studioBackgroundColor={COLORS.surfaceInkHover}
+                        contentPosition={
+                          item.contentPosition ?? (item.isContain ? 'center' : 'top')
+                        }
+                        allowSlightHorizontalCover={Boolean(item.allowSlightHorizontalCover)}
+                        blurRadius={8}
                         loadingPlaceholder={bundled ? 'none' : 'shimmer'}
                         transition={bundled ? 0 : 120}
                         priority="high"
                       />
+                      <View pointerEvents="none" style={styles.thumbHairlineOverlay} />
                     </View>
                     <Text style={styles.confirmLabel} numberOfLines={1}>
                       {item.label}

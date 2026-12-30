@@ -250,20 +250,24 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                   containerStyle={styles.tierCardWrap}
                   style={styles.tierCard}
                 >
-                  <View
-                    style={[
-                      styles.tierThumb,
-                      picked && { borderColor: accent.primary },
-                    ]}
-                  >
+                  <View style={styles.tierThumb}>
                     <AmbientMediaImage
                       source={tierSource}
                       fit="ambient-contain"
                       contentPosition="center"
-                      studioBackgroundColor={COLORS.textPrimary}
+                      allowSlightHorizontalCover
+                      blurRadius={8}
                       loadingPlaceholder={tierBundled ? 'none' : 'shimmer'}
                       transition={tierBundled ? 0 : 120}
                       priority="high"
+                    />
+                    <View
+                      pointerEvents="none"
+                      style={
+                        picked
+                          ? [styles.thumbRingOverlay, { borderColor: accent.primary }]
+                          : styles.thumbHairlineOverlay
+                      }
                     />
                     {picked ? (
                       <View
@@ -457,19 +461,14 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                           onPress={() => onToggleCloudRef(item)}
                           style={styles.optCard}
                         >
-                          <View
-                            style={[
-                              styles.optThumb,
-                              isContainSlot && styles.optThumbStudio,
-                              picked && { borderColor: accent.primary },
-                            ]}
-                          >
+                          <View style={styles.optThumb}>
                             {isContainSlot ? (
                               <AmbientMediaImage
                                 source={cardSource}
                                 fit="ambient-contain"
                                 contentPosition="center"
-                                studioBackgroundColor={COLORS.surfaceInkHover}
+                                allowSlightHorizontalCover={activeCloudSlot === 'costume'}
+                                blurRadius={8}
                                 loadingPlaceholder={isBundled ? 'none' : 'shimmer'}
                                 transition={isBundled ? 0 : 120}
                                 priority={index < 8 ? 'high' : 'normal'}
@@ -487,6 +486,14 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                                 recyclingKey={`${item.slot}:${item.assetId}`}
                               />
                             )}
+                            <View
+                              pointerEvents="none"
+                              style={
+                                picked
+                                  ? [styles.thumbRingOverlay, { borderColor: accent.primary }]
+                                  : styles.thumbHairlineOverlay
+                              }
+                            />
                             {picked ? (
                               <View
                                 style={[
@@ -717,7 +724,6 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                       const optBundled =
                         typeof optSource === 'number' ||
                         isCharacterDesignBundledSource(optSource);
-                      const useStudioContain = Boolean(localCnSource);
                       return (
                         <SpringPressable
                           accessibilityRole="button"
@@ -727,37 +733,19 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                           onPress={() => onToggleOption(activeCategory, opt)}
                           style={styles.optCard}
                         >
-                          <View
-                            style={[
-                              styles.optThumb,
-                              useStudioContain && styles.optThumbStudio,
-                              picked && { borderColor: accent.primary },
-                            ]}
-                          >
+                          <View style={styles.optThumb}>
                             {optSource ? (
-                              useStudioContain ? (
-                                <AmbientMediaImage
-                                  source={optSource}
-                                  fit="ambient-contain"
-                                  contentPosition="center"
-                                  studioBackgroundColor={COLORS.surfaceInkHover}
-                                  loadingPlaceholder={optBundled ? 'none' : 'shimmer'}
-                                  transition={optBundled ? 0 : 120}
-                                  priority={index < 8 ? 'high' : 'normal'}
-                                />
-                              ) : (
-                                <Image
-                                  source={optSource}
-                                  style={StyleSheet.absoluteFill}
-                                  contentFit="cover"
-                                  contentPosition="top"
-                                  cachePolicy="memory-disk"
-                                  enforceEarlyResizing
-                                  priority={index < 8 ? 'high' : 'normal'}
-                                  transition={optBundled ? 0 : 120}
-                                  recyclingKey={`${activeCategory.id}:${opt.id}`}
-                                />
-                              )
+                              <Image
+                                source={optSource}
+                                style={StyleSheet.absoluteFill}
+                                contentFit="cover"
+                                contentPosition={localCnSource ? 'center' : 'top'}
+                                cachePolicy="memory-disk"
+                                enforceEarlyResizing
+                                priority={index < 8 ? 'high' : 'normal'}
+                                transition={optBundled ? 0 : 120}
+                                recyclingKey={`${activeCategory.id}:${opt.id}`}
+                              />
                             ) : (
                               <View style={styles.optFallback}>
                                 <Text style={styles.optFallbackText} numberOfLines={2}>
@@ -765,6 +753,14 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                                 </Text>
                               </View>
                             )}
+                            <View
+                              pointerEvents="none"
+                              style={
+                                picked
+                                  ? [styles.thumbRingOverlay, { borderColor: accent.primary }]
+                                  : styles.thumbHairlineOverlay
+                              }
+                            />
                             {picked ? (
                               <View
                                 style={[

@@ -399,6 +399,108 @@ function findTemplateCardDurationViolations(relPath: string, content: string): s
   return violations;
 }
 
+const BRIGHT_COLOR_TOKENS = new Set(['textPrimary', 'surfaceInk', 'surfaceInkHover']);
+const THUMB_STYLE_NAME_RE = /Thumb|PickCard|MediaBox/;
+const SLIDER_THUMB_NAME_RE = /(?:scrubber|slider)Thumb/i;
+
+function isBrightColorsToken(node: ts.Node): string | null {
+  if (
+    ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === 'COLORS' &&
+    BRIGHT_COLOR_TOKENS.has(node.name.text)
+  ) {
+    return `COLORS.${node.name.text}`;
+  }
+  return null;
+}
+
+function findBrightStudioBackdropViolations(relPath: string, content: string): string[] {
+  if (!content.includes('AmbientMediaImage') || !content.includes('studioBackgroundColor')) {
+    return [];
+  }
+  const sf = parseSource(relPath, content);
+  const violations: string[] = [];
+
+  const checkExpr = (expr: ts.Node, attrNode: ts.Node): void => {
+    const token = isBrightColorsToken(expr);
+    if (token) {
+      violations.push(`${relPath}:${lineOf(sf, attrNode)}: studioBackgroundColor=${token}`);
+      return;
+    }
+    ts.forEachChild(expr, (child) => checkExpr(child, attrNode));
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (
+      (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
+      ts.isIdentifier(node.tagName) &&
+      node.tagName.text === 'AmbientMediaImage'
+    ) {
+      const studioAttr = node.attributes.properties.find(
+        (p): p is ts.JsxAttribute =>
+          ts.isJsxAttribute(p) &&
+          ts.isIdentifier(p.name) &&
+          p.name.text === 'studioBackgroundColor',
+      );
+      if (studioAttr?.initializer) {
+        checkExpr(studioAttr.initializer, studioAttr);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  return violations;
+}
+
+function findBrightThumbnailBgViolations(relPath: string, content: string): string[] {
+  if (!content.includes('StyleSheet')) return [];
+  const sf = parseSource(relPath, content);
+  const violations: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'StyleSheet' &&
+      node.expression.name.text === 'create' &&
+      node.arguments[0] &&
+      ts.isObjectLiteralExpression(node.arguments[0])
+    ) {
+      for (const prop of node.arguments[0].properties) {
+        if (
+          ts.isPropertyAssignment(prop) &&
+          (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) &&
+          THUMB_STYLE_NAME_RE.test(prop.name.text) &&
+          !SLIDER_THUMB_NAME_RE.test(prop.name.text) &&
+          ts.isObjectLiteralExpression(prop.initializer)
+        ) {
+          for (const sp of prop.initializer.properties) {
+            if (
+              ts.isPropertyAssignment(sp) &&
+              ts.isIdentifier(sp.name) &&
+              sp.name.text === 'backgroundColor'
+            ) {
+              const token = isBrightColorsToken(sp.initializer);
+              if (token) {
+                violations.push(
+                  `${relPath}:${lineOf(sf, sp)}: ${prop.name.text}.backgroundColor=${token}`,
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  return violations;
+}
+
 /**
  * Generalized cross-file design-system and architectural invariant gate.
  * Keep per-component UI assertions out of here; add only repo-wide invariants
@@ -577,6 +679,26 @@ describe('repo-wide design-system & boundary invariants', () => {
     }
 
     expect(templateGridFiles.length).toBeGreaterThanOrEqual(4);
+    expect(violations).toEqual([]);
+  });
+
+  it('forbids bright ink/white backdrops on AmbientMediaImage and thumbnail containers', async () => {
+    const jsxFiles = [
+      ...scanRepoFiles('app/**/*.tsx'),
+      ...scanRepoFiles('src/components/**/*.ts'),
+      ...scanRepoFiles('src/components/**/*.tsx'),
+    ];
+    const violations: string[] = [];
+
+    for (const relPath of jsxFiles) {
+      const content = await readRepoText(relPath);
+      if (relPath.endsWith('.tsx')) {
+        violations.push(...findBrightStudioBackdropViolations(relPath, content));
+      }
+      violations.push(...findBrightThumbnailBgViolations(relPath, content));
+    }
+
+    expect(jsxFiles.length).toBeGreaterThan(0);
     expect(violations).toEqual([]);
   });
 
@@ -822,5 +944,28 @@ describe('design-system invariant helper self-tests', () => {
       });
     `;
     expect(findTemplateCardDurationViolations('src/goodGrid.tsx', goodSample)).toEqual([]);
+  });
+
+  it('catches bright ink/white studioBackgroundColor and thumbnail container backgroundColor tokens', () => {
+    const badJsx = `
+      export function Demo() {
+        return <AmbientMediaImage source={src} fit="ambient-contain" studioBackgroundColor={COLORS.surfaceInkHover} />;
+      }
+      const styles = StyleSheet.create({
+        optThumb: { backgroundColor: COLORS.textPrimary },
+        miniPickCard: { backgroundColor: COLORS.surfaceInk },
+        previewMediaBox: { backgroundColor: COLORS.surfaceInkHover },
+        scrubberThumb: { backgroundColor: COLORS.surfaceInk },
+        plainCard: { backgroundColor: COLORS.textPrimary },
+      });
+    `;
+    expect(findBrightStudioBackdropViolations('src/badThumb.tsx', badJsx)).toEqual([
+      'src/badThumb.tsx:3: studioBackgroundColor=COLORS.surfaceInkHover',
+    ]);
+    expect(findBrightThumbnailBgViolations('src/badThumb.tsx', badJsx)).toEqual([
+      'src/badThumb.tsx:6: optThumb.backgroundColor=COLORS.textPrimary',
+      'src/badThumb.tsx:7: miniPickCard.backgroundColor=COLORS.surfaceInk',
+      'src/badThumb.tsx:8: previewMediaBox.backgroundColor=COLORS.surfaceInkHover',
+    ]);
   });
 });
