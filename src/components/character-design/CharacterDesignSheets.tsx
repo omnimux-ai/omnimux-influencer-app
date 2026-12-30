@@ -15,6 +15,7 @@ import type { AppLocale } from '@/domain/influencer/app-edition';
 import {
   CN_CHARACTER_CLOUD_SLOTS,
   CN_CHARACTER_DESIGN_PRESETS,
+  getCnCharacterCategoryThumbRatio,
   type CharacterDesignCloudRef,
   type CnCharacterCloudSlot,
 } from '@/domain/influencer/character-design-cn';
@@ -123,6 +124,8 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
     isContain?: boolean;
     contentPosition?: 'top' | 'center';
     allowSlightHorizontalCover?: boolean;
+    isSquare?: boolean;
+    swatch?: string;
   }[] = [];
   if (draft.refPhoto) {
     confirmVisuals.push({
@@ -160,6 +163,9 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
         label: getCharacterOptionLabel(item.opt, locale),
         isContain: false,
         contentPosition: localSrc ? 'center' : 'top',
+        isSquare:
+          isCnDomestic && getCnCharacterCategoryThumbRatio(item.cat.id) === 'square',
+        ...(isCnDomestic && item.opt.swatch ? { swatch: item.opt.swatch } : {}),
       });
     }
   }
@@ -387,7 +393,11 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
                   isCharacterDesignBundledSource(item.source);
                 return (
                   <View key={item.key} style={styles.confirmItem}>
-                    <View style={styles.confirmThumb}>
+                    <View
+                      style={
+                        item.isSquare ? styles.confirmThumbSquare : styles.confirmThumb
+                      }
+                    >
                       <AmbientMediaImage
                         source={item.source}
                         fit={item.isContain ? 'ambient-contain' : 'cover'}
@@ -401,6 +411,16 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
                         priority="high"
                       />
                       <View pointerEvents="none" style={styles.thumbHairlineOverlay} />
+                      {item.swatch ? (
+                        <View pointerEvents="none" style={styles.colorDotShellSm}>
+                          <View
+                            style={[
+                              styles.colorDotFill,
+                              { backgroundColor: item.swatch },
+                            ]}
+                          />
+                        </View>
+                      ) : null}
                     </View>
                     <Text style={styles.confirmLabel} numberOfLines={1}>
                       {item.label}

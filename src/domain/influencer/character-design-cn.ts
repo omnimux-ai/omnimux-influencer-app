@@ -21,6 +21,7 @@ import type {
 } from './types';
 
 export type CnCharacterCloudSlot = 'hair' | 'makeup' | 'costume' | 'accessory';
+export type CnCharacterThumbRatio = 'square' | 'portrait';
 
 export const CN_CHARACTER_CLOUD_SLOTS: readonly CnCharacterCloudSlot[] = [
   'hair',
@@ -30,6 +31,112 @@ export const CN_CHARACTER_CLOUD_SLOTS: readonly CnCharacterCloudSlot[] = [
 ];
 
 const CN_CHARACTER_CLOUD_SLOT_SET = new Set<string>(CN_CHARACTER_CLOUD_SLOTS);
+
+export const CN_CHARACTER_SQUARE_CATEGORY_IDS = [
+  'hair_colour',
+  'skin_tone',
+  'face_shape',
+  'eye_shape',
+  'eye_color',
+  'face_details',
+  'proportions',
+  'age',
+] as const;
+
+const CN_CHARACTER_SQUARE_CATEGORY_SET = new Set<string>(CN_CHARACTER_SQUARE_CATEGORY_IDS);
+
+export function getCnCharacterCategoryThumbRatio(
+  catId: string | null | undefined,
+): CnCharacterThumbRatio {
+  return typeof catId === 'string' && CN_CHARACTER_SQUARE_CATEGORY_SET.has(catId)
+    ? 'square'
+    : 'portrait';
+}
+
+export const CN_CHARACTER_LOCAL_OPTION_ASSET_MAP: Readonly<
+  Record<string, Readonly<Record<string, string>>>
+> = {
+  hair_colour: {
+    hc_black: 'hc_black',
+    hc_darkbrown: 'hc_darkbrown',
+    hc_chestnut: 'hc_chestnut',
+    hc_caramel: 'hc_caramel',
+    hc_blonde: 'hc_blonde',
+    hc_platinum: 'hc_platinum',
+    hc_rosegold: 'hc_rosegold',
+    hc_burgundy: 'hc_burgundy',
+    hc_red: 'hc_red',
+    hc_silver: 'hc_silver',
+    hc_lilac: 'hc_lilac',
+    hc_midnightblue: 'hc_midnightblue',
+  },
+  skin_tone: {
+    st_porcelain: 'st_porcelain',
+    st_fair: 'st_fair',
+    st_light: 'st_light',
+    st_warm_ivory: 'st_warm_ivory',
+    st_tan: 'st_tan',
+    st_honey: 'st_honey',
+  },
+  face_shape: {
+    oval: 'face_oval',
+    melons: 'face_melons',
+    soft_round: 'face_soft_round',
+    square_round: 'face_square_round',
+    heart: 'face_heart',
+    slender_long: 'face_slender_long',
+  },
+  eye_shape: {
+    almond: 'eye_almond',
+    peach_blossom: 'eye_peach_blossom',
+    phoenix: 'eye_phoenix',
+    doe_round: 'eye_doe_round',
+    monolid: 'eye_monolid',
+    soft_downturned: 'eye_soft_downturned',
+  },
+  eye_color: {
+    eye_black: 'eye_black',
+    eye_dark_brown: 'eye_dark_brown',
+    eye_amber: 'eye_amber',
+    eye_hazel: 'eye_hazel',
+    eye_light_brown: 'eye_light_brown',
+    eye_blue_grey: 'eye_blue_grey',
+    eye_olive_green: 'eye_olive_green',
+  },
+  face_details: {
+    dimples: 'detail_dimples',
+    tear_mole: 'detail_tear_mole',
+    light_freckles: 'detail_light_freckles',
+    aegyo_sal: 'detail_aegyo_sal',
+    high_nose: 'detail_high_nose',
+    smiling_lips: 'detail_smiling_lips',
+    full_lips: 'detail_full_lips',
+    soft_brows: 'detail_soft_brows',
+  },
+  height: {
+    petite: 'height_petite',
+    average: 'height_average',
+    tall: 'height_tall',
+  },
+  proportions: {
+    long_limbs: 'prop_long_limbs',
+    tiny_waist: 'prop_tiny_waist',
+    right_angle_shoulders: 'prop_right_angle_shoulders',
+    golden_ratio: 'prop_golden_ratio',
+  },
+  age: {
+    youthful: 'age_youthful',
+    light_mature: 'age_light_mature',
+    elegant_mature: 'age_elegant_mature',
+  },
+};
+
+export function getCnCharacterLocalOptionAssetKey(
+  catId: string,
+  optId: string,
+): string | undefined {
+  return CN_CHARACTER_LOCAL_OPTION_ASSET_MAP[catId]?.[optId];
+}
 
 export const CN_CHARACTER_MIN_REF_DIMENSION_PX = 300;
 const CN_CHARACTER_MAX_PROMPT_CHARS = 3800;
@@ -250,7 +357,7 @@ export const CN_CHARACTER_DESIGN_TAXONOMY: CharacterDesignTaxonomy = {
       labelEn: 'Hair Color',
       shortLabelZh: '发色',
       shortLabelEn: 'Color',
-      kind: 'color',
+      kind: 'media',
       max: 1,
       options: [
         { id: 'hc_black', labelZh: '曜石黑', labelEn: 'Obsidian Black', visibleIn: ['normal'], swatch: '#161618' },
@@ -273,7 +380,7 @@ export const CN_CHARACTER_DESIGN_TAXONOMY: CharacterDesignTaxonomy = {
       labelEn: 'Skin Tone',
       shortLabelZh: '肤色',
       shortLabelEn: 'Skin',
-      kind: 'color',
+      kind: 'media',
       max: 1,
       options: [
         { id: 'st_porcelain', labelZh: '瓷白', labelEn: 'Porcelain', visibleIn: ['normal'], swatch: '#f5e6db' },
@@ -290,7 +397,7 @@ export const CN_CHARACTER_DESIGN_TAXONOMY: CharacterDesignTaxonomy = {
       labelEn: 'Face Shape',
       shortLabelZh: '脸型',
       shortLabelEn: 'Face',
-      kind: 'text',
+      kind: 'media',
       max: 1,
       options: [
         { id: 'oval', labelZh: '鹅蛋脸', labelEn: 'Oval', visibleIn: ['normal'] },
@@ -307,7 +414,7 @@ export const CN_CHARACTER_DESIGN_TAXONOMY: CharacterDesignTaxonomy = {
       labelEn: 'Eye Shape',
       shortLabelZh: '眼形',
       shortLabelEn: 'Eyes',
-      kind: 'text',
+      kind: 'media',
       max: 1,
       options: [
         { id: 'almond', labelZh: '杏仁眼', labelEn: 'Almond', visibleIn: ['normal'] },
@@ -324,7 +431,7 @@ export const CN_CHARACTER_DESIGN_TAXONOMY: CharacterDesignTaxonomy = {
       labelEn: 'Eye Color',
       shortLabelZh: '瞳色',
       shortLabelEn: 'Iris',
-      kind: 'color',
+      kind: 'media',
       max: 1,
       options: [
         { id: 'eye_black', labelZh: '乌黑', labelEn: 'Obsidian', visibleIn: ['normal'], swatch: '#171618' },
@@ -342,7 +449,7 @@ export const CN_CHARACTER_DESIGN_TAXONOMY: CharacterDesignTaxonomy = {
       labelEn: 'Details',
       shortLabelZh: '五官',
       shortLabelEn: 'Details',
-      kind: 'text',
+      kind: 'media',
       max: 3,
       options: [
         { id: 'dimples', labelZh: '酒窝', labelEn: 'Dimples', visibleIn: ['normal'] },
@@ -361,7 +468,7 @@ export const CN_CHARACTER_DESIGN_TAXONOMY: CharacterDesignTaxonomy = {
       labelEn: 'Height',
       shortLabelZh: '身高',
       shortLabelEn: 'Height',
-      kind: 'text',
+      kind: 'media',
       max: 1,
       options: [
         { id: 'petite', labelZh: '娇小玲珑', labelEn: 'Petite', visibleIn: ['normal'] },
@@ -375,7 +482,7 @@ export const CN_CHARACTER_DESIGN_TAXONOMY: CharacterDesignTaxonomy = {
       labelEn: 'Proportions',
       shortLabelZh: '比例',
       shortLabelEn: 'Ratio',
-      kind: 'text',
+      kind: 'media',
       max: 2,
       options: [
         { id: 'long_limbs', labelZh: '四肢修长', labelEn: 'Long Limbs', visibleIn: ['normal'] },
@@ -390,7 +497,7 @@ export const CN_CHARACTER_DESIGN_TAXONOMY: CharacterDesignTaxonomy = {
       labelEn: 'Age',
       shortLabelZh: '年龄',
       shortLabelEn: 'Age',
-      kind: 'text',
+      kind: 'media',
       max: 1,
       options: [
         { id: 'youthful', labelZh: '青春少女', labelEn: 'Youthful', visibleIn: ['normal'] },

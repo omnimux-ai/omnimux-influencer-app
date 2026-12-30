@@ -20,6 +20,8 @@ import {
   Users,
 } from 'lucide-react-native';
 import type { ReactNode } from 'react';
+import { resolveCnCharacterLocalOptionAsset } from '@/assets/character-design-cn-media';
+import type { BundledCharacterAsset } from '@/assets/character-design-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type { CharacterDesignPresetPreviewKey } from '@/domain/influencer/character-design-taxonomy';
 import { resolveStylingBodyTypeAssetKey } from '@/domain/influencer/styling';
@@ -87,12 +89,12 @@ export function getPresetPreviewAsset(key: CharacterDesignPresetPreviewKey): num
 export function resolveCnLocalCharacterOptionImage(
   catId: string,
   optId: string,
-): number | undefined {
+): BundledCharacterAsset | undefined {
   if (catId === 'body_type') {
     const assetKey = resolveStylingBodyTypeAssetKey(optId);
     return assetKey ? (MEDIA_ASSETS[assetKey] as number) : undefined;
   }
-  return undefined;
+  return resolveCnCharacterLocalOptionAsset(catId, optId);
 }
 
 export function formatCharacterCredits(credits: number): string {

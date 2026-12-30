@@ -31,6 +31,7 @@ import { SpringPressable } from '@/components/ui/SpringPressable';
 import type { AppLocale } from '@/domain/influencer/app-edition';
 import {
   CN_CHARACTER_CLOUD_SLOTS,
+  getCnCharacterCategoryThumbRatio,
   type CharacterDesignCloudRef,
   type CnCharacterCloudSlot,
 } from '@/domain/influencer/character-design-cn';
@@ -328,11 +329,21 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
         previewCategory.max > 1 ? `${pickedArr.length}/${previewCategory.max}` : '';
       const previewBundled =
         typeof previewSource === 'number' || isCharacterDesignBundledSource(previewSource);
+      const isSquarePreview =
+        isCnDomestic &&
+        getCnCharacterCategoryThumbRatio(previewCategory.id) === 'square';
 
       return (
         <View key="stage-preview-option" style={styles.stageArea}>
           <View key="preview-option-wrap" style={styles.previewStageWrap}>
-            <View key="preview-option-media" style={styles.previewMediaBox}>
+            <View
+              key="preview-option-media"
+              style={
+                isSquarePreview
+                  ? styles.previewMediaBoxSquare
+                  : styles.previewMediaBox
+              }
+            >
               <AmbientMediaImage
                 source={previewSource}
                 accessibilityLabel={getCharacterOptionLabel(previewOption, locale)}
@@ -344,6 +355,16 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
                 priority="high"
               />
               <View pointerEvents="none" style={styles.previewMediaEdge} />
+              {isCnDomestic && previewOption.swatch ? (
+                <View pointerEvents="none" style={styles.colorDotShellLg}>
+                  <View
+                    style={[
+                      styles.colorDotFill,
+                      { backgroundColor: previewOption.swatch },
+                    ]}
+                  />
+                </View>
+              ) : null}
             </View>
           </View>
 
@@ -437,6 +458,8 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     source: string | number;
     isContain: boolean;
     contentPosition: 'top' | 'center';
+    isSquare?: boolean;
+    swatch?: string;
   }[] = [];
 
   for (const entry of activeCloudEntries) {
@@ -476,6 +499,9 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
       source: pickSource,
       isContain: false,
       contentPosition: localSrc ? 'center' : 'top',
+      isSquare:
+        isCnDomestic && getCnCharacterCategoryThumbRatio(item.cat.id) === 'square',
+      ...(isCnDomestic && item.opt.swatch ? { swatch: item.opt.swatch } : {}),
     });
   }
 
@@ -509,7 +535,7 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
               accessibilityLabel={item.a11yLabel}
               haptic
               onPress={() => onJumpCategory(item.catId)}
-              style={styles.miniPickCard}
+              style={item.isSquare ? styles.miniPickCardSquare : styles.miniPickCard}
             >
               <AmbientMediaImage
                 source={item.source}
@@ -522,6 +548,13 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
                 priority="high"
               />
               <View pointerEvents="none" style={styles.miniPickEdge} />
+              {item.swatch ? (
+                <View pointerEvents="none" style={styles.colorDotShellXs}>
+                  <View
+                    style={[styles.colorDotFill, { backgroundColor: item.swatch }]}
+                  />
+                </View>
+              ) : null}
             </SpringPressable>
           );
         })}
