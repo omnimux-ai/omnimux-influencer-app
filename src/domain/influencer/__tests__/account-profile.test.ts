@@ -111,6 +111,106 @@ describe('account profile rules and UI contracts', () => {
     ).toBe('晚风女主');
   });
 
+  it('prefers masked email for email and Apple accounts while keeping custom names', () => {
+    const labels = {
+      guest: '游客模式',
+      accountFallback: '星镜拍账户',
+      wechatUserFallback: '微信用户',
+      appleUserFallback: '苹果用户',
+      googleUserFallback: 'Google 用户',
+    };
+
+    // Email login: legacy local-prefix display_name upgrades to masked email.
+    expect(
+      resolveAccountDisplayName({
+        isGuest: false,
+        displayName: 'alice',
+        accountUsername: 'eml_1234abcd',
+        emailMasked: 'al***@example.com',
+        rawEmail: 'alice@example.com',
+        labels,
+      }),
+    ).toBe('al***@example.com');
+    // Email login: generic "User" or truncated masked email upgrades to full masked email.
+    expect(
+      resolveAccountDisplayName({
+        isGuest: false,
+        displayName: 'User',
+        accountUsername: 'eml_1234abcd',
+        emailMasked: 'al***@example.com',
+        labels,
+      }),
+    ).toBe('al***@example.com');
+    expect(
+      resolveAccountDisplayName({
+        isGuest: false,
+        displayName: 'so***@privaterelay.a',
+        accountUsername: 'eml_1234abcd',
+        emailMasked: 'so***@privaterelay.appleid.com',
+        labels,
+      }),
+    ).toBe('so***@privaterelay.appleid.com');
+    // Email login: user-edited custom name is preserved.
+    expect(
+      resolveAccountDisplayName({
+        isGuest: false,
+        displayName: '晚风小鹿',
+        accountUsername: 'eml_1234abcd',
+        emailMasked: 'al***@example.com',
+        rawEmail: 'alice@example.com',
+        labels,
+      }),
+    ).toBe('晚风小鹿');
+    // Apple login: verified masked email replaces "Apple User" and truncated prefix.
+    expect(
+      resolveAccountDisplayName({
+        isGuest: false,
+        displayName: 'Apple User',
+        accountUsername: 'apl_9876fedc',
+        emailMasked: 'zh***@icloud.com',
+        labels,
+      }),
+    ).toBe('zh***@icloud.com');
+    expect(
+      resolveAccountDisplayName({
+        isGuest: false,
+        displayName: 'ab***@privaterelay.a',
+        accountUsername: 'apl_9876fedc',
+        emailMasked: 'ab***@privaterelay.appleid.com',
+        labels,
+      }),
+    ).toBe('ab***@privaterelay.appleid.com');
+    // Apple login without email keeps fullName or localized fallback.
+    expect(
+      resolveAccountDisplayName({
+        isGuest: false,
+        displayName: '林音',
+        accountUsername: 'apl_9876fedc',
+        emailMasked: null,
+        labels,
+      }),
+    ).toBe('林音');
+    expect(
+      resolveAccountDisplayName({
+        isGuest: false,
+        displayName: 'Apple User',
+        accountUsername: 'apl_9876fedc',
+        emailMasked: null,
+        labels,
+      }),
+    ).toBe('苹果用户');
+    // Apple login with custom name preserves it even when emailMasked is available.
+    expect(
+      resolveAccountDisplayName({
+        isGuest: false,
+        displayName: '我的苹果昵称',
+        accountUsername: 'apl_9876fedc',
+        emailMasked: 'zh***@icloud.com',
+        labels,
+      }),
+    ).toBe('我的苹果昵称');
+  });
+
   it('resolves copyable account ID and subtitle without echoing masked phone numbers', () => {
     expect(resolveCopyableAccountId({ isGuest: true, accountUsername: 'apl_7261ef5a' })).toBeNull();
     expect(resolveCopyableAccountId({ isGuest: false, accountUsername: ' apl_7261ef5a ' })).toBe(
@@ -121,7 +221,7 @@ describe('account profile rules and UI contracts', () => {
     const labels = {
       accountId: (id: string) => `ID ${id}`,
       defaultIdentity: (name: string) => `默认形象 ${name}`,
-      identitiesHint: '点击进入个人形象库',
+      identitiesHint: '点击头像进入我的形象',
     };
     expect(
       resolveAccountSubtitle({
@@ -146,7 +246,7 @@ describe('account profile rules and UI contracts', () => {
         defaultIdentityName: null,
         labels,
       }),
-    ).toBe('点击进入个人形象库');
+    ).toBe('点击头像进入我的形象');
   });
 
   it('sanitizes external avatar URLs and upgrades WeChat http CDN URLs to https', () => {
@@ -216,6 +316,9 @@ describe('account profile rules and UI contracts', () => {
     expect(meSrc).toContain('copyTextToClipboard');
     expect(meSrc).toContain('<DisplayNameEditSheet');
     expect(meSrc).toContain('setAvatarLoadFailed(true)');
+    const metaBlockMatch = meSrc.match(/<View style=\{styles\.accountMetaRow\}>[\s\S]*?<\/View>\s*<\/View>\s*<InkButton/);
+    expect(metaBlockMatch?.[0]).toBeDefined();
+    expect(metaBlockMatch?.[0]).not.toContain("router.push('/identities')");
     expect(sheetSrc).toContain('presentation="overlay"');
     expect(sheetSrc).toMatch(/fontSize:\s*16/);
     expect(sheetSrc).not.toContain('maxLength=');

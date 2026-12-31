@@ -179,7 +179,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'me.dataModeLive': 'Live Gateway',
   'me.mockAdmin': 'Simulate Admin',
   'me.defaultIdentity': 'Default Look {{name}}',
-  'me.identitiesHint': 'Open your look library',
+  'me.identitiesHint': 'Tap avatar to open My Looks',
   'me.connecting': 'Connecting',
   'me.retryConnectA11y': 'Retry connecting account',
   'me.versionInfoA11y': 'Version info',
