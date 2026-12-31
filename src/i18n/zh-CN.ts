@@ -177,7 +177,7 @@ export const ZH_CN_MESSAGES = {
   'me.dataModeLive': 'Live 网关',
   'me.mockAdmin': '模拟管理员权限',
   'me.defaultIdentity': '默认形象 {{name}}',
-  'me.identitiesHint': '点击进入个人形象库',
+  'me.identitiesHint': '点击头像进入我的形象',
   'me.connecting': '连接中',
   'me.retryConnectA11y': '重试连接账户',
   'me.versionInfoA11y': '版本信息',

@@ -39,10 +39,42 @@ export function isGenericGoogleFallbackName(name: string | null | undefined): bo
   return typeof name === 'string' && name.trim().toLowerCase() === 'google user';
 }
 
+export function isGenericEmailFallbackName(name: string | null | undefined): boolean {
+  return typeof name === 'string' && name.trim().toLowerCase() === 'user';
+}
+
+function isDefaultEmailLocalPrefix(
+  displayName: string,
+  accountUsername: string,
+  rawEmail: string | null | undefined,
+): boolean {
+  if (!rawEmail || !accountUsername.toLowerCase().startsWith('eml_')) {
+    return false;
+  }
+  const atIndex = rawEmail.indexOf('@');
+  if (atIndex <= 0) {
+    return false;
+  }
+  const localPrefix = Array.from(rawEmail.slice(0, atIndex).trim())
+    .slice(0, MAX_ACCOUNT_DISPLAY_NAME_LENGTH)
+    .join('');
+  return Boolean(localPrefix) && displayName.toLowerCase() === localPrefix.toLowerCase();
+}
+
+function isTruncatedMaskedEmail(displayName: string, emailMasked: string): boolean {
+  if (countDisplayNameChars(emailMasked) <= MAX_ACCOUNT_DISPLAY_NAME_LENGTH) {
+    return false;
+  }
+  const truncated = Array.from(emailMasked).slice(0, MAX_ACCOUNT_DISPLAY_NAME_LENGTH).join('');
+  return displayName === truncated;
+}
+
 export function resolveAccountDisplayName(params: {
   isGuest: boolean;
   displayName: string | null | undefined;
   accountUsername: string | null | undefined;
+  emailMasked?: string | null;
+  rawEmail?: string | null;
   labels: {
     guest: string;
     accountFallback: string;
@@ -57,6 +89,19 @@ export function resolveAccountDisplayName(params: {
   const cleanDisplay = typeof params.displayName === 'string' ? params.displayName.trim() : '';
   const cleanHandle =
     typeof params.accountUsername === 'string' ? params.accountUsername.trim() : '';
+  const cleanEmailMasked =
+    typeof params.emailMasked === 'string' ? params.emailMasked.trim() : '';
+  if (
+    cleanEmailMasked &&
+    (!cleanDisplay ||
+      cleanDisplay.toLowerCase() === cleanHandle.toLowerCase() ||
+      isGenericAppleFallbackName(cleanDisplay) ||
+      isGenericEmailFallbackName(cleanDisplay) ||
+      isTruncatedMaskedEmail(cleanDisplay, cleanEmailMasked) ||
+      isDefaultEmailLocalPrefix(cleanDisplay, cleanHandle, params.rawEmail))
+  ) {
+    return cleanEmailMasked;
+  }
   if (!cleanDisplay && !cleanHandle) {
     return params.labels.accountFallback;
   }

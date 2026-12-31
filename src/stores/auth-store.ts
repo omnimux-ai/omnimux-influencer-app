@@ -157,6 +157,7 @@ interface AuthState {
   mockAdminEnabled: boolean;
   phoneMasked: string | null;
   emailMasked: string | null;
+  accountEmail: string | null;
   wechatOpenBound: boolean;
   googleBound: boolean;
   appleBound: boolean;
@@ -397,6 +398,7 @@ async function completeNativeAuthSession(
     canPublishTemplates: hasAdminTemplatePublishPermission(me),
     phoneMasked: me.phone_masked || outcome.user.phone_masked || null,
     emailMasked: resolveMaskedEmail(me, outcome.user.email_masked),
+    accountEmail: (me.email || '').trim() || null,
     wechatOpenBound: Boolean(me.wechat_open_bound ?? outcome.user.wechat_open_bound),
     googleBound: Boolean(me.google_bound ?? outcome.user.google_bound),
     appleBound: Boolean(me.apple_bound ?? outcome.user.apple_bound),
@@ -435,6 +437,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   mockAdminEnabled: false,
   phoneMasked: null,
   emailMasked: null,
+  accountEmail: null,
   wechatOpenBound: false,
   googleBound: false,
   appleBound: false,
@@ -509,6 +512,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         canPublishTemplates: false,
         phoneMasked: null,
         emailMasked: null,
+        accountEmail: null,
         wechatOpenBound: false,
         googleBound: false,
         appleBound: false,
@@ -579,6 +583,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
         emailMasked: resolveMaskedEmail(me),
+        accountEmail: (me.email || '').trim() || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
         googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),
@@ -613,6 +618,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           canPublishTemplates: false,
           phoneMasked: null,
           emailMasked: null,
+          accountEmail: null,
           wechatOpenBound: false,
           googleBound: false,
           appleBound: false,
@@ -668,6 +674,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         mockAdminEnabled: false,
         phoneMasked: null,
         emailMasked: null,
+        accountEmail: null,
         wechatOpenBound: false,
         googleBound: false,
         appleBound: false,
@@ -706,6 +713,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         mockAdminEnabled: false,
         phoneMasked: null,
         emailMasked: null,
+        accountEmail: null,
         wechatOpenBound: false,
         googleBound: false,
         appleBound: false,
@@ -778,6 +786,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       canPublishTemplates: false,
       phoneMasked: null,
       emailMasked: null,
+      accountEmail: null,
       wechatOpenBound: false,
       googleBound: false,
       appleBound: false,
@@ -811,6 +820,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       avatarUrl: null,
       phoneMasked: null,
       emailMasked: null,
+      accountEmail: null,
       wechatOpenBound: false,
       googleBound: false,
       appleBound: false,
@@ -853,6 +863,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       avatarUrl: null,
       phoneMasked: null,
       emailMasked: null,
+      accountEmail: null,
       wechatOpenBound: false,
       googleBound: false,
       appleBound: false,
@@ -990,6 +1001,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
         emailMasked: resolveMaskedEmail(me),
+        accountEmail: (me.email || '').trim() || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
         googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),
@@ -1163,6 +1175,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         canPublishTemplates: true,
         phoneMasked: me.phone_masked || null,
         emailMasked: resolveMaskedEmail(me),
+        accountEmail: (me.email || '').trim() || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
         googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),
@@ -1312,7 +1325,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ loginBusy: true });
       try {
         await get().signInDemo();
-        set({ emailMasked: maskEmailDisplay(normalized) });
+        const masked = maskEmailDisplay(normalized);
+        set({
+          emailMasked: masked,
+          accountEmail: normalized,
+          accountUsername: 'eml_demo1234',
+          displayName: masked,
+          username: masked,
+        });
         return { ok: true };
       } finally {
         set({ loginBusy: false });
@@ -1546,7 +1566,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     if (get().dataMode === 'mock') {
       await get().signInDemo();
-      set({ appleBound: true });
+      set({
+        appleBound: true,
+        accountUsername: 'apl_demo1234',
+        displayName: 'Apple User',
+        username: 'Apple User',
+      });
       return { ok: true };
     }
     const flowEpoch = ++authStateEpoch;
@@ -1711,6 +1736,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       canPublishTemplates: false,
       phoneMasked: null,
       emailMasked: null,
+      accountEmail: null,
       wechatOpenBound: false,
       googleBound: false,
       appleBound: false,
@@ -1795,6 +1821,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
         emailMasked: resolveMaskedEmail(me),
+        accountEmail: (me.email || '').trim() || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
         googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),

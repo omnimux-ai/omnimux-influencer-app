@@ -22,6 +22,7 @@ import { SpringPressable } from '@/components/ui/SpringPressable';
 import { getAppEdition, getDataDeletionUrl, getEditionCapabilities, type DataMode } from '@/config/env';
 import {
   isGenericAppleFallbackName,
+  isGenericEmailFallbackName,
   isGenericGoogleFallbackName,
   resolveAccountDisplayName,
   resolveAccountSubtitle,
@@ -74,6 +75,8 @@ export default function MeScreen() {
   const accountKey = useAuthStore((s) => s.accountKey);
   const accountUsername = useAuthStore((s) => s.accountUsername);
   const displayName = useAuthStore((s) => s.displayName);
+  const emailMasked = useAuthStore((s) => s.emailMasked);
+  const accountEmail = useAuthStore((s) => s.accountEmail);
   const avatarUrl = useAuthStore((s) => s.avatarUrl);
   const updateDisplayName = useAuthStore((s) => s.updateDisplayName);
   const credits = useAuthStore((s) => s.credits);
@@ -266,6 +269,8 @@ export default function MeScreen() {
     isGuest,
     displayName,
     accountUsername,
+    emailMasked,
+    rawEmail: accountEmail,
     labels: {
       guest: t('me.guest'),
       accountFallback: t('me.accountFallback'),
@@ -278,7 +283,8 @@ export default function MeScreen() {
     displayName.trim() &&
     !isGenericWeChatFallbackName(displayName) &&
     !isGenericAppleFallbackName(displayName) &&
-    !isGenericGoogleFallbackName(displayName)
+    !isGenericGoogleFallbackName(displayName) &&
+    !isGenericEmailFallbackName(displayName)
       ? displayName.trim()
       : '';
   const usingRemoteAvatar = !isGuest && Boolean(avatarUrl) && !avatarLoadFailed;
@@ -344,34 +350,37 @@ export default function MeScreen() {
               </View>
             </Pressable>
             <View style={styles.accountMetaRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  copyableAccountId
-                    ? t('me.copyAccountIdA11y', { id: copyableAccountId })
-                    : t('me.myIdentities')
-                }
-                onPress={() => {
-                  if (copyableAccountId) {
+              {copyableAccountId ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('me.copyAccountIdA11y', { id: copyableAccountId })}
+                  onPress={() => {
                     void handleCopyAccountId();
-                  } else {
-                    router.push('/identities');
-                  }
-                }}
-                style={({ pressed }) => [styles.accountCopyTarget, pressed && styles.pressed]}
-              >
-                <View style={styles.accountNameRow}>
-                  <Text style={styles.accountName} numberOfLines={1}>
-                    {displayAccountName}
-                  </Text>
-                  {copyableAccountId ? (
+                  }}
+                  style={({ pressed }) => [styles.accountCopyTarget, pressed && styles.pressed]}
+                >
+                  <View style={styles.accountNameRow}>
+                    <Text style={styles.accountName} numberOfLines={1}>
+                      {displayAccountName}
+                    </Text>
                     <Copy size={13} color={COLORS.textMuted} strokeWidth={2} />
-                  ) : null}
+                  </View>
+                  <Text style={styles.accountSub} numberOfLines={1}>
+                    {accountSubtitle}
+                  </Text>
+                </Pressable>
+              ) : (
+                <View style={styles.accountCopyTarget}>
+                  <View style={styles.accountNameRow}>
+                    <Text style={styles.accountName} numberOfLines={1}>
+                      {displayAccountName}
+                    </Text>
+                  </View>
+                  <Text style={styles.accountSub} numberOfLines={1}>
+                    {accountSubtitle}
+                  </Text>
                 </View>
-                <Text style={styles.accountSub} numberOfLines={1}>
-                  {accountSubtitle}
-                </Text>
-              </Pressable>
+              )}
               {!isGuest ? (
                 <Pressable
                   accessibilityRole="button"
