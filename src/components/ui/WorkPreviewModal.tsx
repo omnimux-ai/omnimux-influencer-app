@@ -12,10 +12,11 @@ import {
   UserCheck,
   UserPlus,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getEditionCapabilities } from '@/config/env';
+import { resolveIdentityStorageScope } from '@/domain/influencer/identity-scope';
 import {
   isLocalImportedTask,
   isLocalWorkMediaUpscalable,
@@ -38,23 +39,37 @@ import {
   resolveRemoteTaskVideoUri,
   resolveTaskMediaAspectRatio,
   resolveVideoThumbnailCacheKey,
+  resolveWorkCardMedia,
   shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
+import {
+  extractImageGalleryTasks,
+  extractPlayableVideoGalleryTasks,
+  resolveWorkPreviewActiveIndex,
+} from '@/domain/influencer/works-video-prewarm';
 import { useLocale, useT } from '@/i18n';
-import { getCachedThumbnailResult } from '@/services/media/video-thumbnail-service';
+import { getPrefetchNetworkMode } from '@/services/media/network-cost';
+import {
+  acquireThumbnailExtractionPause,
+  resolveCachedVideoPosterSync,
+} from '@/services/media/video-thumbnail-service';
 import { verifyCachedWorkFileExists } from '@/services/storage/work-media-cache-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
-import { useWorkbenchStore } from '@/stores/workbench-store';
+import { acquireWorkCachePlaybackYield, useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SQUIRCLE } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 import { BottomSheetModal } from './BottomSheetModal';
 import { ContentReportSheet } from './ContentReportSheet';
 import {
   FullscreenImageViewer,
+  type FullscreenGalleryItem,
   type FullscreenImageViewerActionItem,
 } from './FullscreenImageViewer';
-import { FullscreenVideoViewer } from './FullscreenVideoViewer';
+import {
+  FullscreenVideoViewer,
+  type FullscreenVideoGalleryItem,
+} from './FullscreenVideoViewer';
 import { InkButton } from './InkButton';
 import { ModalActionNotice } from './ModalActionNotice';
 import { useMeasuredMediaRatios } from './useMeasuredMediaRatios';
@@ -62,6 +77,9 @@ import { useMediaSaveAction } from './useMediaSaveAction';
 
 interface WorkPreviewModalProps {
   task: InfluencerTask | null;
+  tasks?: readonly InfluencerTask[];
+  onSelectTask?: (taskId: string) => void;
+  onEndReached?: () => void;
   onClose: () => void;
   navigateToWorksOnSubmit?: boolean;
 }
@@ -88,18 +106,81 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   return <WorkPreviewModalContent {...props} />;
 }
 
+function buildVideoGalleryItems(params: {
+  videoGalleryTasks: readonly InfluencerTask[];
+  activeVideoIndex: number;
+  storageScope: ReturnType<typeof resolveIdentityStorageScope>;
+  getRatio: (source: string | number | null | undefined) => number | null;
+  locale: ReturnType<typeof useLocale>;
+}): FullscreenVideoGalleryItem[] {
+  const { videoGalleryTasks, activeVideoIndex, storageScope, getRatio, locale } = params;
+  if (videoGalleryTasks.length <= 1) return [];
+  return videoGalleryTasks.map((item, idx) => {
+    const itemPlayable = resolvePlayableTaskVideoUri(item) ?? '';
+    const itemRemote = resolveRemoteTaskVideoUri(item);
+    const itemCached =
+      typeof item.cached_video_uri === 'string' && item.cached_video_uri.trim().startsWith('file://')
+        ? item.cached_video_uri.trim()
+        : null;
+    const itemPreferFirstFrame = shouldPreferVideoFirstFramePreview(item);
+    const itemThumbKey = resolveVideoThumbnailCacheKey(item);
+    const itemCachedImg =
+      typeof item.cached_image_uri === 'string' && item.cached_image_uri.trim().startsWith('file://')
+        ? item.cached_image_uri.trim()
+        : null;
+    const rawFallbackPoster = itemPreferFirstFrame
+      ? null
+      : (itemCachedImg ?? item.image_uri ?? null);
+    const withinPosterWindow = Math.abs(idx - activeVideoIndex) <= 1;
+    const itemPoster = itemPreferFirstFrame
+      ? withinPosterWindow
+        ? resolveCachedVideoPosterSync({
+            cacheKey: itemThumbKey,
+            uri: itemPlayable,
+            remoteUri: itemRemote,
+            scope: storageScope,
+          })
+        : null
+      : rawFallbackPoster;
+    const itemMeasured =
+      (itemPlayable ? getRatio(itemPlayable) : null) ??
+      (rawFallbackPoster !== null ? getRatio(rawFallbackPoster) : null);
+    return {
+      key: item.task_id,
+      uri: itemPlayable,
+      cachedUri: itemCached,
+      fallbackUri: itemRemote && itemRemote !== itemPlayable ? itemRemote : null,
+      posterSource: itemPoster,
+      aspectRatio: resolveTaskMediaAspectRatio(item, itemMeasured),
+      durationSec: item.duration_sec ?? null,
+      title: localizeTaskTitle(item.title, locale),
+      thumbCacheKey: itemThumbKey,
+    };
+  });
+}
+
 function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const accent = useThemeAccent();
   const t = useT();
   const locale = useLocale();
   const brandName = getEditionCapabilities().brandName[locale];
   const enableContentReport = getEditionCapabilities().enableContentReport;
-  const { task, onClose } = props;
+  const { task, tasks, onSelectTask, onEndReached, onClose } = props;
   const localizedTitle = task ? localizeTaskTitle(task.title, locale) : '';
   const router = useRouter();
   const dataMode = useAuthStore((s) => s.dataMode);
+  const isGuest = useAuthStore((s) => s.isGuest);
   const token = useAuthStore((s) => s.token);
+  const accountKey = useAuthStore((s) => s.accountKey);
   const showToast = useToastStore((s) => s.show);
+
+  const storageScope = resolveIdentityStorageScope({
+    dataMode,
+    isGuest,
+    token,
+    accountKey,
+  });
+  const networkMode = getPrefetchNetworkMode();
 
   const identities = useWorkbenchStore((s) => s.identities);
 
@@ -119,22 +200,44 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const confirmingDelete = Boolean(taskId && confirmDeleteTaskId === taskId);
   const reportingWork = Boolean(taskId && reportTaskId === taskId);
 
-  useEffect(() => {
-    if (taskId && taskStatus === 'succeeded') {
-      useWorkbenchStore.getState().touchWorkMediaCache(taskId);
-      return () => {
-        useWorkbenchStore.getState().releaseProtectedWorkCache(taskId);
-      };
-    }
-    return undefined;
-  }, [taskId, taskStatus]);
-
   const playableVideoUri = resolvePlayableTaskVideoUri(task);
   const remoteVideoUri = resolveRemoteTaskVideoUri(task);
   const cachedVideoUri =
     typeof task?.cached_video_uri === 'string' && task.cached_video_uri.trim().startsWith('file://')
       ? task.cached_video_uri.trim()
       : null;
+  const isImagePreview = Boolean(task && !playableVideoUri && task.status !== 'failed');
+  const isVideoPreview = Boolean(task && playableVideoUri && task.status !== 'failed');
+  const isFailedSheet = Boolean(task && task.status === 'failed');
+  const isRemoteActiveVideo = Boolean(
+    isVideoPreview && playableVideoUri && !playableVideoUri.startsWith('file://'),
+  );
+
+  // Pause queued thumbnail extraction across the entire fullscreen video preview session.
+  useEffect(() => {
+    if (!isVideoPreview) return undefined;
+    return acquireThumbnailExtractionPause();
+  }, [isVideoPreview]);
+
+  // Suspend background full-file work cache downloads while streaming remote video
+  // so foreground playback keeps full bandwidth without abort/resume thrashing on swipes.
+  useEffect(() => {
+    if (!isVideoPreview || !isRemoteActiveVideo) return undefined;
+    return acquireWorkCachePlaybackYield('work-preview-video');
+  }, [isVideoPreview, isRemoteActiveVideo]);
+
+  useEffect(() => {
+    if (taskId && taskStatus === 'succeeded') {
+      useWorkbenchStore.getState().touchWorkMediaCache(taskId, {
+        deferDownload: isVideoPreview && isRemoteActiveVideo,
+      });
+      return () => {
+        useWorkbenchStore.getState().releaseProtectedWorkCache(taskId);
+      };
+    }
+    return undefined;
+  }, [taskId, taskStatus, isVideoPreview, isRemoteActiveVideo]);
+
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
   const preferFirstFrame = shouldPreferVideoFirstFramePreview(task);
   const cachedPosterSource =
@@ -143,14 +246,73 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       : null;
   const thumbCacheKey = task ? resolveVideoThumbnailCacheKey(task) : null;
   const cachedExtractedThumb =
-    preferFirstFrame && task
-      ? (getCachedThumbnailResult(thumbCacheKey ?? '')?.source ??
-        (playableVideoUri ? getCachedThumbnailResult(playableVideoUri)?.source : null) ??
-        (remoteVideoUri ? getCachedThumbnailResult(remoteVideoUri)?.source : null) ??
-        null)
+    preferFirstFrame && taskId
+      ? resolveCachedVideoPosterSync({
+          cacheKey: thumbCacheKey,
+          uri: playableVideoUri,
+          remoteUri: remoteVideoUri,
+          scope: storageScope,
+        })
       : null;
   const posterSource = preferFirstFrame ? null : (cachedPosterSource ?? task?.image_uri ?? null);
   const videoPosterSource = preferFirstFrame ? cachedExtractedThumb : posterSource;
+
+  const videoGalleryTasks = useMemo(() => {
+    const base = tasks && tasks.length > 0 ? extractPlayableVideoGalleryTasks(tasks) : [];
+    if (task && isVideoPreview && !base.some((item) => item.task_id === task.task_id)) {
+      return [task, ...base];
+    }
+    return base;
+  }, [tasks, task, isVideoPreview]);
+
+  const activeVideoIndex = useMemo(
+    () =>
+      resolveWorkPreviewActiveIndex(
+        videoGalleryTasks.map((item) => ({ key: item.task_id })),
+        taskId,
+      ),
+    [videoGalleryTasks, taskId],
+  );
+
+  const videoGalleryItems = buildVideoGalleryItems({
+    videoGalleryTasks,
+    activeVideoIndex,
+    storageScope,
+    getRatio,
+    locale,
+  });
+
+  const imageGalleryTasks = useMemo(() => {
+    const base = tasks && tasks.length > 0 ? extractImageGalleryTasks(tasks) : [];
+    if (task && isImagePreview && !base.some((item) => item.task_id === task.task_id)) {
+      return [task, ...base];
+    }
+    return base;
+  }, [tasks, task, isImagePreview]);
+
+  const activeImageIndex = useMemo(
+    () =>
+      resolveWorkPreviewActiveIndex(
+        imageGalleryTasks.map((item) => ({ key: item.task_id })),
+        taskId,
+      ),
+    [imageGalleryTasks, taskId],
+  );
+
+  const imageGalleryItems = useMemo<FullscreenGalleryItem[]>(() => {
+    if (imageGalleryTasks.length <= 1 || showingMultiView) return [];
+    return imageGalleryTasks.map((item) => {
+      const media = resolveWorkCardMedia(item);
+      const src = media.posterSource ?? (MEDIA_ASSETS.starmiroHomeKnit as number);
+      return {
+        key: item.task_id,
+        source: src,
+        thumbnailSource: src,
+        aspectRatio: resolveTaskMediaAspectRatio(item, getRatio(src)),
+        title: localizeTaskTitle(item.title, locale),
+      };
+    });
+  }, [imageGalleryTasks, showingMultiView, getRatio, locale]);
   const cachedMultiviewSource =
     typeof task?.cached_multiview_uri === 'string' &&
     task.cached_multiview_uri.trim().startsWith('file://')
@@ -349,9 +511,6 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     void Share.share({ message });
   };
 
-  const isImagePreview = Boolean(task && !playableVideoUri && task.status !== 'failed');
-  const isVideoPreview = Boolean(task && playableVideoUri && task.status !== 'failed');
-  const isFailedSheet = Boolean(task && task.status === 'failed');
   const isLocalTask = isLocalImportedTask(task);
   const isOptimistic = isOptimisticTask(task);
 
@@ -716,6 +875,22 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         aspectRatio={effectiveRatio}
         title={localizedTitle}
         presentation="modal"
+        galleryItems={imageGalleryItems.length > 1 ? imageGalleryItems : undefined}
+        activeIndex={imageGalleryItems.length > 1 ? activeImageIndex : undefined}
+        onActiveIndexChange={
+          imageGalleryItems.length > 1
+            ? (nextIndex) => {
+                const nextTask = imageGalleryTasks[nextIndex];
+                if (nextTask) {
+                  setMultiViewTaskId(null);
+                  setConfirmDeleteTaskId(null);
+                  setReportTaskId(null);
+                  onSelectTask?.(nextTask.task_id);
+                }
+              }
+            : undefined
+        }
+        onEndReached={imageGalleryItems.length > 1 ? onEndReached : undefined}
         onClose={handleModalClose}
         onDismiss={flushPendingPostDismiss}
         onImageLoad={onImageLoad(activeImageSource)}
@@ -744,6 +919,23 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         title={localizedTitle}
         presentation="modal"
         suspended={confirmingDelete || reportingWork}
+        galleryItems={videoGalleryItems.length > 1 ? videoGalleryItems : undefined}
+        activeIndex={videoGalleryItems.length > 1 ? activeVideoIndex : undefined}
+        onActiveIndexChange={
+          videoGalleryItems.length > 1
+            ? (nextIndex) => {
+                const nextTask = videoGalleryTasks[nextIndex];
+                if (nextTask) {
+                  setConfirmDeleteTaskId(null);
+                  setReportTaskId(null);
+                  onSelectTask?.(nextTask.task_id);
+                }
+              }
+            : undefined
+        }
+        onEndReached={videoGalleryItems.length > 1 ? onEndReached : undefined}
+        scope={storageScope}
+        networkMode={networkMode}
         onClose={handleModalClose}
         onDismiss={flushPendingPostDismiss}
         onCacheInvalidated={() => {

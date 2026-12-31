@@ -13,6 +13,7 @@ export const WORK_MEDIA_CACHE_CONCURRENCY = 2;
 export const WORK_MEDIA_CACHE_AUTO_LIMIT = 24;
 export const WORK_MEDIA_CACHE_AUTO_VIDEO_LIMIT = 6;
 export const WORK_MEDIA_CACHE_AUTO_BUDGET_RATIO = 0.85;
+export const WORK_MEDIA_CACHE_VIEWPORT_VIDEO_PRIORITY = 240;
 export const WORK_MEDIA_CACHE_FAIL_COOLDOWN_MS = 5 * 60 * 1000;
 
 export type WorkCacheSlot = 'video' | 'image' | 'multiview';
@@ -201,6 +202,7 @@ export function selectPendingWorkCacheJobs(
     allowAutoVideo?: boolean;
     maxBytes?: number;
     priorityTaskIds?: ReadonlySet<string>;
+    viewportVideoTaskIds?: ReadonlySet<string>;
   },
 ): WorkMediaCacheJob[] {
   const maxTasks = opts?.maxTasks ?? WORK_MEDIA_CACHE_AUTO_LIMIT;
@@ -211,6 +213,7 @@ export function selectPendingWorkCacheJobs(
   const currentTotalBytes = computeEntriesTotalBytes(entries);
   const canEnqueueAutoVideo = allowAutoVideo && currentTotalBytes < autoBudgetCeiling;
   const priorityTaskIds = opts?.priorityTaskIds;
+  const viewportVideoTaskIds = opts?.viewportVideoTaskIds;
 
   const eligible: InfluencerTask[] = [];
   const addedTaskIds = new Set<string>();
@@ -219,11 +222,12 @@ export function selectPendingWorkCacheJobs(
   for (const task of tasks) {
     if (!isCacheableGatewayWork(task)) continue;
     const isPriority = Boolean(priorityTaskIds?.has(task.task_id));
-    if (!isPriority && autoCount >= maxTasks) continue;
+    const isViewportVideo = Boolean(viewportVideoTaskIds?.has(task.task_id));
+    if (!isPriority && !isViewportVideo && autoCount >= maxTasks) continue;
     if (addedTaskIds.has(task.task_id)) continue;
     addedTaskIds.add(task.task_id);
     eligible.push(task);
-    if (!isPriority) {
+    if (!isPriority && !isViewportVideo) {
       autoCount += 1;
     }
   }
@@ -234,6 +238,7 @@ export function selectPendingWorkCacheJobs(
 
   for (const task of eligible) {
     const isPriority = Boolean(priorityTaskIds?.has(task.task_id));
+    const isViewportVideo = Boolean(viewportVideoTaskIds?.has(task.task_id));
     const entry = entries[task.task_id];
 
     const hasRemoteVideo =
@@ -244,7 +249,41 @@ export function selectPendingWorkCacheJobs(
       hasRemoteVideo && doesCacheRecordMatchRemoteUrl(entry?.video, task.video_uri);
 
     if (hasRemoteVideo) {
-      if (!isPriority) {
+      if (isPriority) {
+        if (!hasCachedMatchingVideo) {
+          const key = `${task.task_id}:video`;
+          if (!seenJobKey.has(key)) {
+            seenJobKey.add(key);
+            jobsWithOrder.push({
+              job: {
+                taskId: task.task_id,
+                slot: 'video',
+                remoteUrl: task.video_uri!.trim(),
+                mediaKind: 'video',
+                priority: 300,
+              },
+              order: jobsWithOrder.length,
+            });
+          }
+        }
+      } else if (isViewportVideo) {
+        if (!hasCachedMatchingVideo && canEnqueueAutoVideo) {
+          const key = `${task.task_id}:video`;
+          if (!seenJobKey.has(key)) {
+            seenJobKey.add(key);
+            jobsWithOrder.push({
+              job: {
+                taskId: task.task_id,
+                slot: 'video',
+                remoteUrl: task.video_uri!.trim(),
+                mediaKind: 'video',
+                priority: WORK_MEDIA_CACHE_VIEWPORT_VIDEO_PRIORITY,
+              },
+              order: jobsWithOrder.length,
+            });
+          }
+        }
+      } else {
         // Count both already-cached and queued recent videos so the auto window
         // stays strictly capped at `maxAutoVideos` instead of cascading down the list.
         const withinAutoVideoWindow = autoVideoWindowCount < maxAutoVideos;
@@ -264,21 +303,6 @@ export function selectPendingWorkCacheJobs(
               order: jobsWithOrder.length,
             });
           }
-        }
-      } else if (!hasCachedMatchingVideo) {
-        const key = `${task.task_id}:video`;
-        if (!seenJobKey.has(key)) {
-          seenJobKey.add(key);
-          jobsWithOrder.push({
-            job: {
-              taskId: task.task_id,
-              slot: 'video',
-              remoteUrl: task.video_uri!.trim(),
-              mediaKind: 'video',
-              priority: 300,
-            },
-            order: jobsWithOrder.length,
-          });
         }
       }
     }

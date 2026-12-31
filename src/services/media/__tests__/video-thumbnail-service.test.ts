@@ -134,12 +134,15 @@ const {
   MAX_THUMBNAIL_CACHE,
   THUMBNAIL_MAX_CONCURRENCY,
   THUMBNAIL_RETRY_TIMES_SEC,
+  acquireThumbnailExtractionPause,
   buildThumbnailDiskFileName,
   buildThumbnailDiskScope,
   cacheThumbnail,
   clearFailedThumbnailMemory,
   clearMemoryThumbnailCache,
+  getCachedThumbnailResult,
   requestVideoThumbnail,
+  resolveCachedVideoPosterSync,
   selectThumbnailExtractionOrder,
   thumbnailCache,
 } = await import('../video-thumbnail-service');
@@ -349,5 +352,57 @@ describe('video thumbnail service', () => {
     expect(thumbReleaseCount).toBe(3);
     expect(thumbnailCache.has('mem_only')).toBe(false);
     expect(thumbnailCache.has(`fill_${MAX_THUMBNAIL_CACHE}`)).toBe(true);
+  });
+
+  it('uses raised 48-slot LRU with URI aliases, hydrates disk posters synchronously, and pauses extractions cleanly', async () => {
+    expect(MAX_THUMBNAIL_CACHE).toBe(48);
+
+    // Single slot stored under cacheKey while primaryUri resolves via alias map.
+    onPlayerCreated = (inst) => {
+      inst.emit('sourceChange', { source: { uri: inst.uri } });
+    };
+    const res = await requestVideoThumbnail({
+      uri: 'https://files.omnimux.ai/out/alias.mp4?access=1',
+      cacheKey: 't_alias:https://files.omnimux.ai/out/alias.mp4',
+      scope: 'user_7',
+    });
+    expect(res).not.toBeNull();
+    expect(thumbnailCache.size).toBe(1);
+    expect(getCachedThumbnailResult('https://files.omnimux.ai/out/alias.mp4?access=1')).not.toBeNull();
+
+    // Clear RAM cache and verify synchronous disk hydration recovers the persisted JPEG poster.
+    const fileName = buildThumbnailDiskFileName('k_sync_disk');
+    const diskUri = `${CACHE_DIR_URI}/starmiro-video-thumbs/user_7/${fileName}`;
+    fsStore.set(diskUri, new Uint8Array([0xff, 0xd8, 0xff, 0xe0]));
+    clearMemoryThumbnailCache({ dropDiskUris: true });
+    const hydrated = resolveCachedVideoPosterSync({
+      cacheKey: 'k_sync_disk',
+      uri: 'https://files.omnimux.ai/sync.mp4',
+      scope: 'user_7',
+    });
+    expect(hydrated).toEqual({ uri: diskUri });
+    expect(getCachedThumbnailResult('k_sync_disk')?.source).toEqual({ uri: diskUri });
+
+    // Pause lease holds queued extractions while allowing disk hits, then drains on release.
+    const countBeforePause = createdPlayers.length;
+    const releasePause = acquireThumbnailExtractionPause();
+    const pendingPromise = requestVideoThumbnail({
+      uri: 'https://files.omnimux.ai/paused.mp4',
+      cacheKey: 'k_paused',
+      scope: 'user_7',
+    });
+    const diskHitWhilePaused = await requestVideoThumbnail({
+      uri: 'https://files.omnimux.ai/sync.mp4',
+      cacheKey: 'k_sync_disk',
+      scope: 'user_7',
+    });
+    expect(diskHitWhilePaused?.source).toEqual({ uri: diskUri });
+    expect(createdPlayers.length).toBe(countBeforePause);
+
+    releasePause();
+    releasePause(); // idempotent second release
+    const resumed = await pendingPromise;
+    expect(resumed).not.toBeNull();
+    expect(createdPlayers.length).toBe(countBeforePause + 1);
   });
 });

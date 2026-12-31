@@ -1,6 +1,7 @@
+import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { ChevronLeft, MoreHorizontal, Pause, Play, Volume2, VolumeX } from 'lucide-react-native';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -53,6 +54,14 @@ import {
   type ImageViewerFitBox,
   type ImageViewerTransform,
 } from '@/domain/influencer/image-viewer';
+import type { IdentityStorageScope } from '@/domain/influencer/identity-scope';
+import {
+  GALLERY_PAGE_GAP,
+  computeGalleryDragOffset,
+  resolveGallerySwipeDecision,
+  shouldStartGalleryHorizontalSwipe,
+} from '@/domain/influencer/identity-photos-grid';
+import type { NetworkPrefetchMode } from '@/domain/influencer/image-prefetch-policy';
 import {
   VIDEO_VIEWER_A11Y_STEP_SECONDS,
   VIDEO_VIEWER_SCRUB_SEEK_THROTTLE_MS,
@@ -61,6 +70,8 @@ import {
   resolveVideoDurationSeconds,
   resolveVideoProgressRatio,
   resolveVideoStageAspectRatio,
+  resolveVideoViewerStageKey,
+  shouldPrebufferAdjacentVideoSlide,
   shouldThrottleScrubSeek,
   stepVideoPlaybackTime,
 } from '@/domain/influencer/video-viewer';
@@ -68,6 +79,18 @@ import { useToastStore } from '@/stores/toast-store';
 import { useT } from '@/i18n';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
+
+export interface FullscreenVideoGalleryItem {
+  key: string;
+  uri: string;
+  cachedUri?: string | null;
+  fallbackUri?: string | null;
+  posterSource?: AmbientMediaSource | null;
+  aspectRatio?: number | null;
+  durationSec?: number | null;
+  title?: string;
+  thumbCacheKey?: string | null;
+}
 
 export interface FullscreenVideoViewerProps {
   visible: boolean;
@@ -82,6 +105,13 @@ export interface FullscreenVideoViewerProps {
   title?: string;
   presentation?: 'modal' | 'overlay';
   suspended?: boolean;
+  galleryItems?: readonly FullscreenVideoGalleryItem[];
+  activeIndex?: number;
+  onActiveIndexChange?: (index: number) => void;
+  onEndReached?: () => void;
+  scope?: IdentityStorageScope | null;
+  networkMode?: NetworkPrefetchMode;
+  onActiveFirstFrame?: () => void;
   onClose: () => void;
   onDismiss?: () => void;
   onVideoSize?: (size: { width: number; height: number }) => void;
@@ -355,6 +385,13 @@ interface FullscreenVideoViewerStageProps {
   title?: string;
   presentation: 'modal' | 'overlay';
   suspended: boolean;
+  galleryItems?: readonly FullscreenVideoGalleryItem[];
+  activeIndex?: number;
+  onActiveIndexChange?: (index: number) => void;
+  onEndReached?: () => void;
+  scope?: IdentityStorageScope | null;
+  networkMode?: NetworkPrefetchMode;
+  onActiveFirstFrame?: () => void;
   onClose: () => void;
   onVideoSize?: (size: { width: number; height: number }) => void;
   onCacheInvalidated?: () => void;
@@ -378,6 +415,13 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     title,
     presentation,
     suspended,
+    galleryItems,
+    activeIndex = 0,
+    onActiveIndexChange,
+    onEndReached,
+    scope = null,
+    networkMode = 'unrestricted',
+    onActiveFirstFrame,
     onClose,
     onVideoSize,
     onCacheInvalidated,
@@ -393,26 +437,52 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
   const insets = useSafeAreaInsets();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
 
+  const slides: readonly FullscreenVideoGalleryItem[] = useMemo(() => {
+    if (galleryItems && galleryItems.length > 0) {
+      return galleryItems;
+    }
+    return [
+      {
+        key: stageKey,
+        uri,
+        cachedUri,
+        fallbackUri,
+        posterSource,
+        aspectRatio,
+        durationSec,
+        title,
+      },
+    ];
+  }, [galleryItems, stageKey, uri, cachedUri, fallbackUri, posterSource, aspectRatio, durationSec, title]);
+
+  const itemCount = slides.length;
+  const hasMultipleGalleryItems = itemCount > 1;
+  const safeActiveIndex = Math.max(0, Math.min(itemCount - 1, activeIndex));
+  const activeSlide = slides[safeActiveIndex] ?? slides[0];
+  const activeSlideKey = activeSlide?.key ?? stageKey;
+
   const [stageSize, setStageSize] = useState<{ width: number; height: number } | null>(null);
-  const [measuredVideoRatio, setMeasuredVideoRatio] = useState<number | null>(null);
+  const [measuredRatios, setMeasuredRatios] = useState<Record<string, number>>({});
   const [chromeVisible, setChromeVisible] = useState(true);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [sessionMuted, setSessionMuted] = useState(false);
 
   const [playback, setPlayback] = useState<TaskVideoPlaybackSnapshot>(() => ({
     status: 'loading',
     playing: !suspended,
     muted: false,
     currentTime: 0,
-    duration: resolveVideoDurationSeconds(null, durationSec),
+    duration: resolveVideoDurationSeconds(null, activeSlide?.durationSec ?? durationSec),
     firstFrameRendered: false,
   }));
 
   const viewportWidth =
     stageSize?.width ?? (Platform.OS === 'web' ? Math.min(winWidth, 430) : winWidth);
   const viewportHeight = stageSize?.height ?? winHeight;
+  const pageStride = viewportWidth + GALLERY_PAGE_GAP;
   const effectiveAspectRatio = resolveVideoStageAspectRatio({
-    measuredVideoRatio,
-    fallbackRatio: aspectRatio,
+    measuredVideoRatio: measuredRatios[activeSlideKey] ?? null,
+    fallbackRatio: activeSlide?.aspectRatio ?? aspectRatio,
   });
   const fitBox = computeFullscreenFitBox({
     viewportWidth,
@@ -421,12 +491,16 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
   });
 
   const isVideoError = playback.status === 'error';
-  const effectiveDuration = resolveVideoDurationSeconds(playback.duration, durationSec);
+  const effectiveDuration = resolveVideoDurationSeconds(
+    playback.duration,
+    activeSlide?.durationSec ?? durationSec,
+  );
 
   const [scaleAnim] = useState(() => new Animated.Value(IMAGE_VIEWER_MIN_SCALE));
   const [txAnim] = useState(() => new Animated.Value(0));
   const [tyAnim] = useState(() => new Animated.Value(0));
   const [dismissYAnim] = useState(() => new Animated.Value(0));
+  const [pagerXAnim] = useState(() => new Animated.Value(0));
   const [backdropOpacityAnim] = useState(() => new Animated.Value(1));
   const [chromeOpacityAnim] = useState(() => new Animated.Value(1));
 
@@ -455,7 +529,20 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     translateY: 0,
   });
   const isPinchingRef = useRef(false);
-  const isDismissDraggingRef = useRef(false);
+  const dragModeRef = useRef<'none' | 'dismiss' | 'pager'>('none');
+  const isPagingAnimatingRef = useRef(false);
+  const pendingPagerResetRef = useRef<number | null>(null);
+  const prevActiveSlideKeyRef = useRef(activeSlideKey);
+
+  useLayoutEffect(() => {
+    if (
+      pendingPagerResetRef.current !== null &&
+      safeActiveIndex === pendingPagerResetRef.current
+    ) {
+      pendingPagerResetRef.current = null;
+      pagerXAnim.setValue(0);
+    }
+  }, [safeActiveIndex, pagerXAnim]);
 
   const controlsRef = useRef<TaskVideoPlayerHandle | null>(null);
   const isScrubbingRef = useRef(false);
@@ -479,6 +566,12 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
   const moreMenuOpenRef = useRef(moreMenuOpen);
   const suspendedRef = useRef(suspended);
   const isVideoErrorRef = useRef(isVideoError);
+  const hasMultipleGalleryItemsRef = useRef(hasMultipleGalleryItems);
+  const activeIndexRef = useRef(safeActiveIndex);
+  const itemCountRef = useRef(itemCount);
+  const onActiveIndexChangeRef = useRef(onActiveIndexChange);
+  const onEndReachedRef = useRef(onEndReached);
+  const onActiveFirstFrameRef = useRef(onActiveFirstFrame);
   const onCloseRef = useRef(onClose);
   const onVideoSizeRef = useRef(onVideoSize);
   const onCacheInvalidatedRef = useRef(onCacheInvalidated);
@@ -575,7 +668,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
 
   // Keep zoomed translation clamped cleanly when stage layout or video aspect settles.
   useEffect(() => {
-    if (isPinchingRef.current || isDismissDraggingRef.current) return;
+    if (isPinchingRef.current || dragModeRef.current !== 'none') return;
     const clamped = clampViewerTransform({
       transform: transformRef.current,
       viewportWidth,
@@ -592,6 +685,19 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     }
   }, [viewportWidth, viewportHeight, fitBox.width, fitBox.height, applyTransform]);
 
+  // Reset per-slide zoom/menu state and request pagination when approaching gallery end.
+  useEffect(() => {
+    if (prevActiveSlideKeyRef.current !== activeSlideKey) {
+      prevActiveSlideKeyRef.current = activeSlideKey;
+      applyTransform({ scale: IMAGE_VIEWER_MIN_SCALE, translateX: 0, translateY: 0 }, false);
+      moreMenuOpenRef.current = false;
+      setMoreMenuOpen(false);
+    }
+    if (hasMultipleGalleryItems && safeActiveIndex >= itemCount - 2) {
+      onEndReachedRef.current?.();
+    }
+  }, [activeSlideKey, hasMultipleGalleryItems, safeActiveIndex, itemCount, applyTransform]);
+
   const setChromeVisibilityRef = useRef(setChromeVisibility);
   const toggleChromeRef = useRef(toggleChrome);
 
@@ -605,6 +711,12 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     isVideoErrorRef.current = isVideoError;
     effectiveDurationRef.current = effectiveDuration;
     playbackRef.current = playback;
+    hasMultipleGalleryItemsRef.current = hasMultipleGalleryItems;
+    activeIndexRef.current = safeActiveIndex;
+    itemCountRef.current = itemCount;
+    onActiveIndexChangeRef.current = onActiveIndexChange;
+    onEndReachedRef.current = onEndReached;
+    onActiveFirstFrameRef.current = onActiveFirstFrame;
     onCloseRef.current = onClose;
     onVideoSizeRef.current = onVideoSize;
     onCacheInvalidatedRef.current = onCacheInvalidated;
@@ -621,6 +733,12 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     isVideoError,
     effectiveDuration,
     playback,
+    hasMultipleGalleryItems,
+    safeActiveIndex,
+    itemCount,
+    onActiveIndexChange,
+    onEndReached,
+    onActiveFirstFrame,
     onClose,
     onVideoSize,
     onCacheInvalidated,
@@ -651,6 +769,22 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
       if (event.key === ' ' || event.code === 'Space') {
         event.preventDefault();
         controlsRef.current?.togglePlay();
+      } else if (
+        hasMultipleGalleryItemsRef.current &&
+        (event.key === 'ArrowUp' || event.key === '[')
+      ) {
+        if (activeIndexRef.current > 0) {
+          event.preventDefault();
+          onActiveIndexChangeRef.current?.(activeIndexRef.current - 1);
+        }
+      } else if (
+        hasMultipleGalleryItemsRef.current &&
+        (event.key === 'ArrowDown' || event.key === ']')
+      ) {
+        if (activeIndexRef.current < itemCountRef.current - 1) {
+          event.preventDefault();
+          onActiveIndexChangeRef.current?.(activeIndexRef.current + 1);
+        }
       } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         const dur = effectiveDurationRef.current;
         if (dur <= 0) return;
@@ -743,14 +877,31 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     ]).start();
   }, [dismissYAnim, backdropOpacityAnim]);
 
+  const snapPagerBack = useCallback(() => {
+    pagerXAnim.stopAnimation();
+    if (reduceMotionRef.current) {
+      pagerXAnim.setValue(0);
+      return;
+    }
+    Animated.timing(pagerXAnim, {
+      toValue: 0,
+      duration: 150,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [pagerXAnim]);
+
   const pinchGesture = usePinchGesture({
     disableReanimated: true,
     enabled: !isVideoError,
     onActivate: (event) => {
       isPinchingRef.current = true;
-      if (isDismissDraggingRef.current) {
-        isDismissDraggingRef.current = false;
+      if (dragModeRef.current === 'dismiss') {
+        dragModeRef.current = 'none';
         snapDismissBack();
+      } else if (dragModeRef.current === 'pager') {
+        dragModeRef.current = 'none';
+        snapPagerBack();
       }
       pinchStartRef.current = {
         transform: { ...transformRef.current },
@@ -806,41 +957,71 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
 
   const panGesture = usePanGesture({
     disableReanimated: true,
-    enabled: !isVideoError,
+    enabled: true,
     maxPointers: 1,
     minDistance: 6,
     onActivate: () => {
-      if (isPinchingRef.current) return;
+      if (isPinchingRef.current || isPagingAnimatingRef.current) return;
       panStartRef.current = { ...transformRef.current };
-      isDismissDraggingRef.current = false;
+      dragModeRef.current = 'none';
     },
     onUpdate: (event) => {
-      if (isPinchingRef.current) return;
+      if (isPinchingRef.current || isPagingAnimatingRef.current) return;
       const box = fitBoxRef.current;
       const { width: vw, height: vh } = viewportRef.current;
       const start = panStartRef.current;
-      const { maxY } = computePanBounds({
+      const { maxX, maxY } = computePanBounds({
         viewportWidth: vw,
         viewportHeight: vh,
         visualWidth: box.width,
         visualHeight: box.height,
         scale: start.scale,
       });
-      if (
-        isDismissDraggingRef.current ||
-        shouldPanDragDismiss({
-          scale: start.scale,
-          maxPanY: maxY,
-          translationY: event.translationY,
-          translationX: event.translationX,
-        })
-      ) {
-        isDismissDraggingRef.current = true;
+
+      if (dragModeRef.current === 'none') {
+        if (
+          shouldPanDragDismiss({
+            scale: start.scale,
+            maxPanY: maxY,
+            translationY: event.translationY,
+            translationX: event.translationX,
+          })
+        ) {
+          dragModeRef.current = 'dismiss';
+        } else if (
+          hasMultipleGalleryItemsRef.current &&
+          shouldStartGalleryHorizontalSwipe({
+            scale: start.scale,
+            maxPanX: maxX,
+            translationX: event.translationX,
+            translationY: event.translationY,
+          })
+        ) {
+          dragModeRef.current = 'pager';
+        }
+      }
+
+      if (dragModeRef.current === 'dismiss') {
         const dy = Math.max(0, event.translationY);
         dismissYAnim.setValue(dy);
         backdropOpacityAnim.setValue(computeDismissBackdropOpacity(dy, vh));
         return;
       }
+
+      if (dragModeRef.current === 'pager') {
+        const dragOffset = computeGalleryDragOffset({
+          translationX: event.translationX,
+          activeIndex: activeIndexRef.current,
+          itemCount: itemCountRef.current,
+        });
+        pagerXAnim.setValue(dragOffset);
+        return;
+      }
+
+      if (isVideoErrorRef.current) {
+        return;
+      }
+
       const clamped = clampViewerTransform({
         transform: {
           scale: start.scale,
@@ -855,24 +1036,76 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
       applyTransform(clamped, false);
     },
     onDeactivate: (event) => {
-      if (!isDismissDraggingRef.current) return;
-      isDismissDraggingRef.current = false;
-      if (
-        !event.canceled &&
-        shouldDismissOnDragEnd({
-          translationY: event.translationY,
-          velocityY: event.velocityY,
-        })
-      ) {
-        onCloseRef.current();
+      const mode = dragModeRef.current;
+      dragModeRef.current = 'none';
+      if (mode === 'dismiss') {
+        if (
+          !event.canceled &&
+          shouldDismissOnDragEnd({
+            translationY: event.translationY,
+            velocityY: event.velocityY,
+          })
+        ) {
+          onCloseRef.current();
+          return;
+        }
+        snapDismissBack();
         return;
       }
-      snapDismissBack();
+      if (mode === 'pager') {
+        const vw = viewportRef.current.width;
+        const currentIdx = activeIndexRef.current;
+        const count = itemCountRef.current;
+        const decision = event.canceled
+          ? 'stay'
+          : resolveGallerySwipeDecision({
+              translationX: event.translationX,
+              velocityX: event.velocityX,
+              viewportWidth: vw,
+              activeIndex: currentIdx,
+              itemCount: count,
+            });
+        if (decision === 'stay') {
+          snapPagerBack();
+          return;
+        }
+        const nextIdx = decision === 'prev' ? currentIdx - 1 : currentIdx + 1;
+        const stride = vw + GALLERY_PAGE_GAP;
+        const targetOffset = decision === 'prev' ? stride : -stride;
+        if (reduceMotionRef.current) {
+          pendingPagerResetRef.current = nextIdx;
+          void Haptics.selectionAsync().catch(() => undefined);
+          onActiveIndexChangeRef.current?.(nextIdx);
+          return;
+        }
+        isPagingAnimatingRef.current = true;
+        Animated.timing(pagerXAnim, {
+          toValue: targetOffset,
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }).start(({ finished }) => {
+          isPagingAnimatingRef.current = false;
+          if (!finished) {
+            pagerXAnim.setValue(0);
+            return;
+          }
+          pendingPagerResetRef.current = nextIdx;
+          void Haptics.selectionAsync().catch(() => undefined);
+          onActiveIndexChangeRef.current?.(nextIdx);
+        });
+      }
     },
     onFinalize: () => {
-      if (!isDismissDraggingRef.current) return;
-      isDismissDraggingRef.current = false;
-      snapDismissBack();
+      if (dragModeRef.current === 'dismiss') {
+        dragModeRef.current = 'none';
+        snapDismissBack();
+      } else if (dragModeRef.current === 'pager') {
+        dragModeRef.current = 'none';
+        if (!isPagingAnimatingRef.current) {
+          snapPagerBack();
+        }
+      }
     },
   });
 
@@ -935,6 +1168,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     playbackRef.current = isScrubbingRef.current
       ? { ...snapshot, currentTime: playbackTimeRef.current }
       : snapshot;
+    setSessionMuted((prev) => (prev === snapshot.muted ? prev : snapshot.muted));
     setPlayback((prev) => {
       if (
         prev.status === snapshot.status &&
@@ -953,16 +1187,34 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     controlsRef.current = handle;
   }, []);
 
-  const handlePlayerVideoSize = useCallback((size: { width: number; height: number }) => {
+  const handleSlideVideoSize = useCallback((slideKey: string, size: { width: number; height: number }) => {
     if (isPositiveFinite(size.width) && isPositiveFinite(size.height)) {
-      setMeasuredVideoRatio(size.width / size.height);
+      const ratio = size.width / size.height;
+      setMeasuredRatios((prev) => (prev[slideKey] === ratio ? prev : { ...prev, [slideKey]: ratio }));
     }
-    onVideoSizeRef.current?.(size);
-  }, []);
+    if (slideKey === activeSlideKey) {
+      onVideoSizeRef.current?.(size);
+    }
+  }, [activeSlideKey]);
 
   const handlePlayerCacheInvalidated = useCallback(() => {
     onCacheInvalidatedRef.current?.();
   }, []);
+
+  const mountedSlides = useMemo(() => {
+    const start = Math.max(0, safeActiveIndex - 1);
+    const end = Math.min(itemCount - 1, safeActiveIndex + 1);
+    const list: { slide: FullscreenVideoGalleryItem; index: number; relativeOffset: number }[] = [];
+    for (let i = start; i <= end; i += 1) {
+      const slide = slides[i];
+      if (slide) {
+        list.push({ slide, index: i, relativeOffset: i - safeActiveIndex });
+      }
+    }
+    return list;
+  }, [slides, safeActiveIndex, itemCount]);
+
+  const displayTitle = activeSlide?.title ?? title;
 
   const visibleCenterActions = centerActions ?? [];
   const visibleMoreActions = moreActions ?? [];
@@ -1013,38 +1265,119 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
         <Animated.View
           collapsable={false}
           onLayout={handleStageLayout}
-          accessibilityLabel={title ? t('viewer.videoPreviewTitle', { title }) : t('viewer.videoPreview')}
+          accessibilityLabel={
+            displayTitle
+              ? t('viewer.videoPreviewTitle', { title: displayTitle })
+              : t('viewer.videoPreview')
+          }
           style={styles.stage}
         >
           <Animated.View
-            style={{
-              width: fitBox.width,
-              height: fitBox.height,
-              transform: [
-                { translateX: txAnim },
-                { translateY: combinedTranslateY },
-                { scale: scaleAnim },
-              ],
-            }}
+            style={[
+              styles.pagerTrack,
+              {
+                width: viewportWidth,
+                height: viewportHeight,
+              },
+              hasMultipleGalleryItems ? { transform: [{ translateX: pagerXAnim }] } : null,
+            ]}
           >
-            <TaskVideoPlayer
-              key={stageKey}
-              uri={uri}
-              cachedUri={cachedUri}
-              fallbackUri={fallbackUri}
-              authToken={authToken}
-              posterSource={posterSource}
-              contentFit="contain"
-              nativeControls={false}
-              showAmbientBackdrop={false}
-              initialDurationSec={durationSec}
-              suspended={suspended}
-              suppressTimeUpdates={!chromeVisible}
-              onVideoSize={handlePlayerVideoSize}
-              onCacheInvalidated={handlePlayerCacheInvalidated}
-              onPlaybackSnapshot={handlePlaybackSnapshot}
-              onControlsReady={handleControlsReady}
-            />
+            {mountedSlides.map(({ slide, relativeOffset }) => {
+              const isActiveSlide = relativeOffset === 0;
+              const slideRatio = resolveVideoStageAspectRatio({
+                measuredVideoRatio: measuredRatios[slide.key] ?? null,
+                fallbackRatio: slide.aspectRatio ?? (isActiveSlide ? aspectRatio : null),
+              });
+              const slideFitBox = computeFullscreenFitBox({
+                viewportWidth,
+                viewportHeight,
+                imageAspectRatio: slideRatio,
+              });
+              const shouldMountPlayer =
+                isActiveSlide ||
+                shouldPrebufferAdjacentVideoSlide({
+                  relativeOffset,
+                  isLocalFile: slide.uri.startsWith('file://'),
+                  networkMode,
+                  isWeb: Platform.OS === 'web',
+                });
+
+              return (
+                <Animated.View
+                  key={slide.key}
+                  pointerEvents={isActiveSlide ? 'auto' : 'none'}
+                  style={[
+                    styles.pagerSlide,
+                    {
+                      width: viewportWidth,
+                      height: viewportHeight,
+                      left: relativeOffset * pageStride,
+                    },
+                  ]}
+                >
+                  <Animated.View
+                    style={[
+                      {
+                        width: slideFitBox.width,
+                        height: slideFitBox.height,
+                      },
+                      isActiveSlide
+                        ? {
+                            transform: [
+                              { translateX: txAnim },
+                              { translateY: combinedTranslateY },
+                              { scale: scaleAnim },
+                            ],
+                          }
+                        : null,
+                    ]}
+                  >
+                    {shouldMountPlayer ? (
+                      <TaskVideoPlayer
+                        key={slide.key}
+                        uri={slide.uri}
+                        cachedUri={slide.cachedUri}
+                        fallbackUri={slide.fallbackUri}
+                        authToken={authToken}
+                        posterSource={slide.posterSource}
+                        contentFit="contain"
+                        nativeControls={false}
+                        showAmbientBackdrop={false}
+                        initialDurationSec={slide.durationSec ?? null}
+                        suspended={suspended}
+                        suppressTimeUpdates={!chromeVisible}
+                        active={isActiveSlide}
+                        initialMuted={sessionMuted}
+                        prebufferKey={slide.thumbCacheKey ?? slide.key}
+                        scope={scope}
+                        networkMode={networkMode}
+                        onFirstFrame={
+                          isActiveSlide
+                            ? () => onActiveFirstFrameRef.current?.()
+                            : undefined
+                        }
+                        onVideoSize={(size) => handleSlideVideoSize(slide.key, size)}
+                        onCacheInvalidated={isActiveSlide ? handlePlayerCacheInvalidated : undefined}
+                        onPlaybackSnapshot={isActiveSlide ? handlePlaybackSnapshot : undefined}
+                        onControlsReady={isActiveSlide ? handleControlsReady : undefined}
+                      />
+                    ) : slide.posterSource ? (
+                      <Image
+                        source={slide.posterSource}
+                        accessibilityLabel=""
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                        style={StyleSheet.absoluteFill}
+                        contentFit="cover"
+                        contentPosition="center"
+                        cachePolicy="disk"
+                        enforceEarlyResizing
+                      />
+                    ) : null}
+                  </Animated.View>
+                </Animated.View>
+              );
+            })}
           </Animated.View>
         </Animated.View>
       </GestureDetector>
@@ -1068,10 +1401,10 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
             </Pressable>
           </View>
 
-          {title ? (
+          {displayTitle ? (
             <View style={styles.titlePill}>
               <Text style={styles.titleText} numberOfLines={1}>
-                {title}
+                {displayTitle}
               </Text>
             </View>
           ) : (
@@ -1311,12 +1644,13 @@ export function FullscreenVideoViewer(props: FullscreenVideoViewerProps) {
   const insets = useSafeAreaInsets();
   const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
   const unregisterModalToastHost = useToastStore((s) => s.unregisterModalToastHost);
+  const isGallery = Boolean(props.galleryItems && props.galleryItems.length > 0);
   const activeUri = typeof props.uri === 'string' && props.uri.trim().length > 0 ? props.uri.trim() : null;
-  const stageKey = activeUri
-    ? props.mediaKey
-      ? `${props.mediaKey}:${activeUri}`
-      : activeUri
-    : 'none';
+  const stageKey = resolveVideoViewerStageKey({
+    mediaKey: props.mediaKey,
+    uri: activeUri,
+    isGallery,
+  });
   const isModalVisible = presentation === 'modal' && props.visible && activeUri !== null;
 
   useEffect(() => {
@@ -1361,6 +1695,13 @@ export function FullscreenVideoViewer(props: FullscreenVideoViewerProps) {
                   title={props.title}
                   presentation="modal"
                   suspended={Boolean(props.suspended)}
+                  galleryItems={props.galleryItems}
+                  activeIndex={props.activeIndex}
+                  onActiveIndexChange={props.onActiveIndexChange}
+                  onEndReached={props.onEndReached}
+                  scope={props.scope}
+                  networkMode={props.networkMode}
+                  onActiveFirstFrame={props.onActiveFirstFrame}
                   onClose={props.onClose}
                   onVideoSize={props.onVideoSize}
                   onCacheInvalidated={props.onCacheInvalidated}
@@ -1399,6 +1740,13 @@ export function FullscreenVideoViewer(props: FullscreenVideoViewerProps) {
         title={props.title}
         presentation="overlay"
         suspended={Boolean(props.suspended)}
+        galleryItems={props.galleryItems}
+        activeIndex={props.activeIndex}
+        onActiveIndexChange={props.onActiveIndexChange}
+        onEndReached={props.onEndReached}
+        scope={props.scope}
+        networkMode={props.networkMode}
+        onActiveFirstFrame={props.onActiveFirstFrame}
         onClose={props.onClose}
         onVideoSize={props.onVideoSize}
         onCacheInvalidated={props.onCacheInvalidated}
@@ -1457,6 +1805,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  pagerTrack: {
+    position: 'relative',
+  },
+  pagerSlide: {
+    position: 'absolute',
+    top: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chromeLayer: {
     position: 'absolute',

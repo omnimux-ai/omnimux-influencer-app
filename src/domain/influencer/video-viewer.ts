@@ -1,7 +1,18 @@
+import type { NetworkPrefetchMode } from './image-prefetch-policy';
+
 export const VIDEO_VIEWER_DEFAULT_ASPECT_RATIO = 9 / 16;
 export const VIDEO_VIEWER_SCRUB_SEEK_THROTTLE_MS = 70;
 export const VIDEO_VIEWER_A11Y_STEP_SECONDS = 5;
 export const VIDEO_VIEWER_TIME_UPDATE_INTERVAL_SEC = 0.1;
+
+export type VideoPlayerBufferPhase = 'prebuffer' | 'fast_start' | 'steady';
+
+export interface ResolvedVideoBufferOptions {
+  preferredForwardBufferDuration: number;
+  maxBufferBytes: number;
+  waitsToMinimizeStalling: boolean;
+  minBufferForPlayback: number;
+}
 
 function isPositiveFinite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -131,4 +142,96 @@ export function resolveVideoStageAspectRatio(params: {
     return params.fallbackRatio;
   }
   return VIDEO_VIEWER_DEFAULT_ASPECT_RATIO;
+}
+
+/**
+ * Resolves phase-tuned `expo-video` buffer options so foreground playback
+ * prioritizes fast first-frame start before ramping to a steadier forward buffer,
+ * while background/adjacent prebuffering stays bounded on cellular connections.
+ */
+export function resolveTaskVideoBufferOptions(params: {
+  isLocalFile?: boolean;
+  phase: VideoPlayerBufferPhase;
+  networkMode?: NetworkPrefetchMode;
+}): ResolvedVideoBufferOptions {
+  if (params.phase === 'fast_start') {
+    return {
+      preferredForwardBufferDuration: 1.5,
+      maxBufferBytes: 12 * 1024 * 1024,
+      waitsToMinimizeStalling: false,
+      minBufferForPlayback: 1,
+    };
+  }
+  if (params.phase === 'steady') {
+    return {
+      preferredForwardBufferDuration: 4,
+      maxBufferBytes: 12 * 1024 * 1024,
+      waitsToMinimizeStalling: false,
+      minBufferForPlayback: 1.5,
+    };
+  }
+  if (params.networkMode === 'cellular' && !params.isLocalFile) {
+    return {
+      preferredForwardBufferDuration: 1.5,
+      maxBufferBytes: 2 * 1024 * 1024,
+      waitsToMinimizeStalling: false,
+      minBufferForPlayback: 0.75,
+    };
+  }
+  return {
+    preferredForwardBufferDuration: 2,
+    maxBufferBytes: 4 * 1024 * 1024,
+    waitsToMinimizeStalling: false,
+    minBufferForPlayback: 1,
+  };
+}
+
+/**
+ * Computes a stable React key for `FullscreenVideoViewerStage`.
+ * - Gallery mode returns `'gallery'` so horizontal swipes promote adjacent players in place.
+ * - Single-item mode keys on `mediaKey` alone so background cache upgrades (`https://` -> `file://`)
+ *   never unmount or restart an actively playing video.
+ */
+export function resolveVideoViewerStageKey(params: {
+  mediaKey?: string | null;
+  uri?: string | null;
+  isGallery?: boolean;
+}): string {
+  if (params.isGallery) {
+    return 'gallery';
+  }
+  const cleanMediaKey = typeof params.mediaKey === 'string' ? params.mediaKey.trim() : '';
+  if (cleanMediaKey) {
+    return cleanMediaKey;
+  }
+  const cleanUri = typeof params.uri === 'string' ? params.uri.trim() : '';
+  return cleanUri || 'none';
+}
+
+/**
+ * Determines whether an adjacent slide (`relativeOffset` of `-1` or `+1`) should mount
+ * a paused prebuffer player while the active video plays.
+ */
+export function shouldPrebufferAdjacentVideoSlide(params: {
+  relativeOffset: number;
+  isLocalFile: boolean;
+  networkMode: NetworkPrefetchMode;
+  isWeb?: boolean;
+}): boolean {
+  if (params.relativeOffset === 0 || Math.abs(params.relativeOffset) > 1) {
+    return false;
+  }
+  if (params.isWeb) {
+    return false;
+  }
+  if (params.isLocalFile) {
+    return true;
+  }
+  if (params.networkMode === 'offline') {
+    return false;
+  }
+  if (params.networkMode === 'cellular') {
+    return params.relativeOffset === 1;
+  }
+  return true;
 }

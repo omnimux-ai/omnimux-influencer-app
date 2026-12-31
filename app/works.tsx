@@ -62,9 +62,15 @@ import {
   resolveWorksFilterOptionLabel,
   shouldShowWorksFilterTitleDot,
 } from '@/domain/influencer/works-filter';
+import { selectViewportWorkVideoPrewarmPlan } from '@/domain/influencer/works-video-prewarm';
 import { localizeTaskTitle } from '@/domain/influencer/mock-catalog-en';
 import { useLocale, useT } from '@/i18n';
+import { getPrefetchNetworkMode } from '@/services/media/network-cost';
 import { clearFailedThumbnailMemory } from '@/services/media/video-thumbnail-service';
+import {
+  clearPrebufferedWorkVideos,
+  prebufferWorkVideo,
+} from '@/services/media/work-video-prebuffer';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore, type WorksFilter } from '@/stores/workbench-store';
@@ -84,6 +90,11 @@ const WORKS_DONE_SCRIM_STOPS = [
 ] as const;
 
 const worksRowKeyExtractor = (row: AdaptiveGridRow<InfluencerTask>) => row.key;
+const WORKS_VIEWABILITY_CONFIG = {
+  itemVisiblePercentThreshold: 35,
+  minimumViewTime: 180,
+};
+const WORKS_PREWARM_DEBOUNCE_MS = 300;
 
 export default function WorksScreen() {
   const insets = useSafeAreaInsets();
@@ -118,6 +129,7 @@ export default function WorksScreen() {
   const recentlyCompletedTaskIds = useWorkbenchStore((s) => s.recentlyCompletedTaskIds);
   const pendingPreviewTaskId = useWorkbenchStore((s) => s.pendingPreviewTaskId);
   const localVideoMetaByTaskId = useWorkbenchStore((s) => s.localVideoMetaByTaskId);
+  const workMediaCacheEntries = useWorkbenchStore((s) => s.workMediaCacheEntries);
 
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
   const listRef = useRef<FlatList<AdaptiveGridRow<InfluencerTask>>>(null);
@@ -286,6 +298,141 @@ export default function WorksScreen() {
     onLoadMore: handleLoadMoreLiveTasks,
   });
 
+  const prewarmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastViewableRowIndicesRef = useRef<number[]>([]);
+  const prewarmCtxRef = useRef({
+    rows,
+    workMediaCacheEntries,
+    token,
+    storageScope,
+    focused,
+    previewOpen: Boolean(effectivePreviewTaskId),
+    dataMode,
+    isGuest,
+  });
+
+  useEffect(() => {
+    prewarmCtxRef.current = {
+      rows,
+      workMediaCacheEntries,
+      token,
+      storageScope,
+      focused,
+      previewOpen: Boolean(effectivePreviewTaskId),
+      dataMode,
+      isGuest,
+    };
+  }, [
+    rows,
+    workMediaCacheEntries,
+    token,
+    storageScope,
+    focused,
+    effectivePreviewTaskId,
+    dataMode,
+    isGuest,
+  ]);
+
+  const scheduleViewportPrewarm = useCallback((rowIndices?: readonly number[]) => {
+    if (Platform.OS === 'web') return;
+    if (prewarmTimerRef.current) {
+      clearTimeout(prewarmTimerRef.current);
+    }
+    prewarmTimerRef.current = setTimeout(() => {
+      prewarmTimerRef.current = null;
+      const ctx = prewarmCtxRef.current;
+      if (!ctx.focused || ctx.previewOpen || ctx.rows.length === 0) return;
+
+      const baseIndices =
+        rowIndices && rowIndices.length > 0 ? rowIndices : [0, 1, 2];
+      let maxIndex = -1;
+      const targetIndices = new Set<number>();
+      for (const idx of baseIndices) {
+        if (idx >= 0 && idx < ctx.rows.length) {
+          targetIndices.add(idx);
+          if (idx > maxIndex) maxIndex = idx;
+        }
+      }
+      if (maxIndex >= 0 && maxIndex + 1 < ctx.rows.length) {
+        targetIndices.add(maxIndex + 1);
+      }
+
+      const visibleTasks: InfluencerTask[] = [];
+      for (const idx of Array.from(targetIndices).sort((a, b) => a - b)) {
+        const row = ctx.rows[idx];
+        if (!row) continue;
+        if (row.kind === 'wide') {
+          visibleTasks.push(row.item);
+        } else {
+          visibleTasks.push(...row.items);
+        }
+      }
+
+      const networkMode = getPrefetchNetworkMode();
+      const plan = selectViewportWorkVideoPrewarmPlan({
+        visibleTasks,
+        entries: ctx.workMediaCacheEntries,
+        networkMode,
+      });
+
+      if (ctx.dataMode === 'live' && !ctx.isGuest && plan.wifiCacheTaskIds.length > 0) {
+        useWorkbenchStore.getState().prewarmVisibleWorkVideos(plan.wifiCacheTaskIds);
+      }
+
+      for (const task of plan.headPrebufferTasks) {
+        const remoteUri = resolveRemoteTaskVideoUri(task);
+        if (!remoteUri || remoteUri.startsWith('file://')) continue;
+        prebufferWorkVideo({
+          uri: remoteUri,
+          authToken: ctx.token,
+          cacheKey: resolveVideoThumbnailCacheKey(task),
+          scope: ctx.storageScope,
+          networkMode,
+        });
+      }
+    }, WORKS_PREWARM_DEBOUNCE_MS);
+  }, []);
+
+  const handleViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: readonly { index?: number | null }[] }) => {
+      const indices: number[] = [];
+      for (const tokenItem of viewableItems) {
+        if (typeof tokenItem.index === 'number') {
+          indices.push(tokenItem.index);
+        }
+      }
+      lastViewableRowIndicesRef.current = indices;
+      scheduleViewportPrewarm(indices);
+    },
+    [scheduleViewportPrewarm],
+  );
+
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    if (!focused || effectivePreviewTaskId) {
+      if (prewarmTimerRef.current) {
+        clearTimeout(prewarmTimerRef.current);
+        prewarmTimerRef.current = null;
+      }
+      if (!focused && !effectivePreviewTaskId) {
+        clearPrebufferedWorkVideos(storageScope);
+      }
+      return;
+    }
+    if (hasRows) {
+      scheduleViewportPrewarm(lastViewableRowIndicesRef.current);
+    }
+  }, [focused, effectivePreviewTaskId, worksFilter, hasRows, scheduleViewportPrewarm, storageScope]);
+
+  useEffect(() => {
+    return () => {
+      if (prewarmTimerRef.current) {
+        clearTimeout(prewarmTimerRef.current);
+        prewarmTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const renderCard = useCallback(
     (
       item: InfluencerTask,
@@ -442,6 +589,21 @@ export default function WorksScreen() {
         }
         haptic
         pressScale={0.97}
+        onPressIn={() => {
+          if (
+            Platform.OS !== 'web' &&
+            media.videoPreviewUri &&
+            !media.videoPreviewUri.startsWith('file://')
+          ) {
+            prebufferWorkVideo({
+              uri: media.videoPreviewUri,
+              authToken: token,
+              cacheKey: thumbCacheKey,
+              scope: storageScope,
+              networkMode: getPrefetchNetworkMode(),
+            });
+          }
+        }}
         onPress={() => {
           if (isJustCompleted) {
             useWorkbenchStore.getState().acknowledgeCompletedTask(item.task_id);
@@ -807,6 +969,8 @@ export default function WorksScreen() {
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={5}
+        viewabilityConfig={WORKS_VIEWABILITY_CONFIG}
+        onViewableItemsChanged={handleViewableItemsChanged}
         onEndReached={pagination.handleEndReached}
         onEndReachedThreshold={0.4}
         onLayout={pagination.handleLayout}
@@ -855,6 +1019,16 @@ export default function WorksScreen() {
       {/* Unified Work Preview & Delete Modal */}
       <WorkPreviewModal
         task={previewTask}
+        tasks={filtered}
+        onSelectTask={(nextId) => {
+          useWorkbenchStore.getState().acknowledgeCompletedTask(nextId);
+          setPreviewTaskId(nextId);
+        }}
+        onEndReached={
+          dataMode === 'live' && !isGuest && tasksHasMore && !loadingMoreTasks
+            ? () => void handleLoadMoreLiveTasks()
+            : undefined
+        }
         onClose={() => {
           setPreviewTaskId(null);
           if (pendingPreviewTaskId) {

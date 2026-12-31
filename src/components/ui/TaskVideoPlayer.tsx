@@ -1,8 +1,9 @@
 import { Image } from 'expo-image';
 import {
   VideoView,
-  useVideoPlayer,
+  createVideoPlayer,
   type VideoContentFit,
+  type VideoPlayer,
   type VideoPlayerStatus,
   type VideoSource,
 } from 'expo-video';
@@ -11,13 +12,17 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from '
 import { FULL_BLEED_VIDEO_STYLE, type AmbientMediaSource } from '@/components/ui/AmbientMediaImage';
 import { useVideoNaturalSize } from '@/components/ui/useVideoNaturalSize';
 import { getApiBaseUrl } from '@/config/env';
+import type { IdentityStorageScope } from '@/domain/influencer/identity-scope';
+import type { NetworkPrefetchMode } from '@/domain/influencer/image-prefetch-policy';
 import { resolveAmbientOverscan } from '@/domain/influencer/media-framing';
 import { isDirectHttpMediaUrl, shouldAttachGatewayAuth } from '@/domain/influencer/media-save';
 import {
   VIDEO_VIEWER_TIME_UPDATE_INTERVAL_SEC,
+  resolveTaskVideoBufferOptions,
   resolveVideoDurationSeconds,
 } from '@/domain/influencer/video-viewer';
 import { useT } from '@/i18n';
+import { claimPrebufferedWorkVideo } from '@/services/media/work-video-prebuffer';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export interface TaskVideoPlaybackSnapshot {
@@ -50,6 +55,12 @@ interface TaskVideoPlayerProps {
   initialDurationSec?: number | null;
   suspended?: boolean;
   suppressTimeUpdates?: boolean;
+  active?: boolean;
+  initialMuted?: boolean;
+  prebufferKey?: string | null;
+  scope?: IdentityStorageScope | null;
+  networkMode?: NetworkPrefetchMode;
+  onFirstFrame?: () => void;
   onVideoSize?: (size: { width: number; height: number }) => void;
   onCacheInvalidated?: () => void;
   onPlaybackSnapshot?: (snapshot: TaskVideoPlaybackSnapshot) => void;
@@ -61,6 +72,122 @@ const BACKDROP_OVERSCAN = resolveAmbientOverscan(BACKDROP_BLUR);
 
 function readFiniteNonNegative(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+function buildSourceObject(targetUri: string, authToken?: string | null): VideoSource {
+  if (
+    Platform.OS !== 'web' &&
+    authToken &&
+    isDirectHttpMediaUrl(targetUri) &&
+    shouldAttachGatewayAuth(targetUri, getApiBaseUrl())
+  ) {
+    return {
+      uri: targetUri,
+      headers: {
+        Authorization: `Bearer ${authToken}`,
+      },
+    };
+  }
+  return targetUri;
+}
+
+function applyPlayerBufferOptions(
+  player: VideoPlayer,
+  params: {
+    isLocalFile: boolean;
+    phase: 'prebuffer' | 'fast_start' | 'steady';
+    networkMode: NetworkPrefetchMode;
+  },
+): void {
+  if (Platform.OS === 'web') return;
+  try {
+    player.bufferOptions = resolveTaskVideoBufferOptions(params);
+  } catch {
+    // Ignore unsupported buffer options on older runtimes.
+  }
+}
+
+function configurePlayerForRole(
+  player: VideoPlayer,
+  params: {
+    active: boolean;
+    muted: boolean;
+    suspended: boolean;
+    isLocalFile: boolean;
+    firstFrameRendered: boolean;
+    networkMode: NetworkPrefetchMode;
+    resetPlayhead?: boolean;
+  },
+): void {
+  player.loop = true;
+  if (params.active) {
+    try {
+      player.audioMixingMode = 'auto';
+    } catch {
+      // Ignore platform differences when setting audio mixing mode.
+    }
+    player.muted = params.muted;
+    player.timeUpdateEventInterval = VIDEO_VIEWER_TIME_UPDATE_INTERVAL_SEC;
+    applyPlayerBufferOptions(player, {
+      isLocalFile: params.isLocalFile,
+      phase: params.firstFrameRendered ? 'steady' : 'fast_start',
+      networkMode: params.networkMode,
+    });
+    if (!params.suspended) {
+      player.play();
+    } else {
+      player.pause();
+    }
+    return;
+  }
+
+  try {
+    player.pause();
+  } catch {
+    // Ignore pause errors on releasing players.
+  }
+  player.muted = true;
+  player.timeUpdateEventInterval = 0;
+  try {
+    player.audioMixingMode = 'mixWithOthers';
+  } catch {
+    // Ignore platform differences when setting audio mixing mode.
+  }
+  applyPlayerBufferOptions(player, {
+    isLocalFile: params.isLocalFile,
+    phase: 'prebuffer',
+    networkMode: params.networkMode,
+  });
+  if (params.resetPlayhead) {
+    try {
+      player.currentTime = 0;
+    } catch {
+      // Ignore seek reset errors during rapid slide transitions.
+    }
+  }
+}
+
+function TaskVideoNaturalSizeBridge({
+  player,
+  uri,
+  videoViewRef,
+  onVideoSize,
+}: {
+  player: VideoPlayer;
+  uri: string;
+  videoViewRef: React.RefObject<VideoView | null>;
+  onVideoSize?: (size: { width: number; height: number }) => void;
+}) {
+  const { handleFirstFrameRender } = useVideoNaturalSize({
+    player,
+    uri,
+    videoViewRef,
+    onVideoSize,
+  });
+  useEffect(() => {
+    handleFirstFrameRender();
+  }, [handleFirstFrameRender, player, uri]);
+  return null;
 }
 
 export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
@@ -77,13 +204,21 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
     initialDurationSec = null,
     suspended = false,
     suppressTimeUpdates = false,
+    active = true,
+    initialMuted = false,
+    prebufferKey = null,
+    scope = null,
+    networkMode = 'unrestricted',
+    onFirstFrame,
     onVideoSize,
     onCacheInvalidated,
     onPlaybackSnapshot,
     onControlsReady,
   } = props;
   const videoViewRef = useRef<VideoView | null>(null);
+  // Pin `activeUri` to the initial URI so background cache completion never restarts active playback.
   const [activeUri, setActiveUri] = useState(uri);
+  const [player, setPlayer] = useState<VideoPlayer | null>(null);
   const [renderedUri, setRenderedUri] = useState<string | null>(null);
   const [statusState, setStatusState] = useState<{
     uri: string;
@@ -92,8 +227,20 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
   const [switchedCachedUri, setSwitchedCachedUri] = useState<string | null>(null);
   const [autoPlayTargetUri, setAutoPlayTargetUri] = useState<string | null>(null);
 
+  const playerRef = useRef<VideoPlayer | null>(null);
+  const loadedUriRef = useRef<string | null>(null);
+  const initialUriRef = useRef(activeUri);
+  const authTokenRef = useRef(authToken);
+  const prebufferKeyRef = useRef(prebufferKey);
+  const scopeRef = useRef(scope);
+  const activeRef = useRef(active);
+  const prevActiveRef = useRef(active);
+  const initialMutedRef = useRef(initialMuted);
+  const networkModeRef = useRef<NetworkPrefetchMode>(networkMode);
   const fallbackTriedRef = useRef(false);
   const cachedRetryTriedRef = useRef(false);
+  const onFirstFrameRef = useRef(onFirstFrame);
+  const onVideoSizeRef = useRef(onVideoSize);
   const onCacheInvalidatedRef = useRef(onCacheInvalidated);
   const onPlaybackSnapshotRef = useRef(onPlaybackSnapshot);
   const onControlsReadyRef = useRef(onControlsReady);
@@ -102,27 +249,46 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
   const prevSuspendedRef = useRef(Boolean(suspended));
   const wasPlayingBeforeSuspendRef = useRef(false);
   const initialDurationRef = useRef(initialDurationSec);
+  const renderedUriRef = useRef<string | null>(null);
   const snapshotRef = useRef<TaskVideoPlaybackSnapshot>({
     status: 'loading',
-    playing: !suspended,
-    muted: false,
+    playing: active && !suspended,
+    muted: initialMuted,
     currentTime: 0,
     duration: resolveVideoDurationSeconds(null, initialDurationSec),
     firstFrameRendered: false,
   });
 
   useEffect(() => {
+    authTokenRef.current = authToken;
+    prebufferKeyRef.current = prebufferKey;
+    scopeRef.current = scope;
+    activeRef.current = active;
+    initialMutedRef.current = initialMuted;
+    networkModeRef.current = networkMode;
+    onFirstFrameRef.current = onFirstFrame;
+    onVideoSizeRef.current = onVideoSize;
     onCacheInvalidatedRef.current = onCacheInvalidated;
     onPlaybackSnapshotRef.current = onPlaybackSnapshot;
     onControlsReadyRef.current = onControlsReady;
     initialDurationRef.current = initialDurationSec;
     suppressTimeUpdatesRef.current = Boolean(suppressTimeUpdates);
+    renderedUriRef.current = renderedUri;
   }, [
+    authToken,
+    prebufferKey,
+    scope,
+    active,
+    initialMuted,
+    networkMode,
+    onFirstFrame,
+    onVideoSize,
     onCacheInvalidated,
     onPlaybackSnapshot,
     onControlsReady,
     initialDurationSec,
     suppressTimeUpdates,
+    renderedUri,
   ]);
 
   const emitSnapshot = useCallback((patch?: Partial<TaskVideoPlaybackSnapshot>) => {
@@ -131,49 +297,101 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
       ...patch,
     };
     snapshotRef.current = next;
+    if (!activeRef.current) return;
     onPlaybackSnapshotRef.current?.(next);
   }, []);
 
-  const videoSource: VideoSource = useMemo(() => {
-    if (
-      Platform.OS !== 'web' &&
-      authToken &&
-      isDirectHttpMediaUrl(activeUri) &&
-      shouldAttachGatewayAuth(activeUri, getApiBaseUrl())
-    ) {
-      return {
-        uri: activeUri,
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-        },
-      };
-    }
-    return activeUri;
-  }, [activeUri, authToken]);
+  const videoSource: VideoSource = useMemo(
+    () => buildSourceObject(activeUri, authToken),
+    [activeUri, authToken],
+  );
 
-  const player = useVideoPlayer(videoSource, (instance) => {
-    instance.loop = true;
-    instance.timeUpdateEventInterval = VIDEO_VIEWER_TIME_UPDATE_INTERVAL_SEC;
-    if (Platform.OS !== 'web') {
+  // StrictMode-safe player creation with prebuffer ownership handoff.
+  useEffect(() => {
+    let disposed = false;
+    const mountUri = initialUriRef.current;
+    const source = buildSourceObject(mountUri, authTokenRef.current);
+    const claimed = claimPrebufferedWorkVideo({
+      uri: mountUri,
+      cacheKey: prebufferKeyRef.current,
+      scope: scopeRef.current,
+    });
+    const instance = claimed ?? createVideoPlayer(source);
+    loadedUriRef.current = mountUri;
+    playerRef.current = instance;
+    try {
+      configurePlayerForRole(instance, {
+        active: activeRef.current,
+        muted: initialMutedRef.current,
+        suspended: suspendedRef.current,
+        isLocalFile: mountUri.startsWith('file://'),
+        firstFrameRendered: renderedUriRef.current === mountUri,
+        networkMode: networkModeRef.current,
+      });
+    } catch {
+      // Ignore transient setup failures on unsupported runtimes.
+    }
+    if (!disposed) {
+      setPlayer(instance);
+    }
+
+    return () => {
+      disposed = true;
+      playerRef.current = null;
+      loadedUriRef.current = null;
       try {
-        instance.bufferOptions = {
-          preferredForwardBufferDuration: 3,
-          maxBufferBytes: 12 * 1024 * 1024,
-        };
+        instance.pause();
       } catch {
-        // Ignore unsupported buffer options on older runtimes.
+        // Native player may already be released during rapid dismissal.
       }
-    }
-    if (!suspended) {
-      instance.play();
-    }
-  });
+      try {
+        instance.release?.();
+      } catch {
+        // Ignore native release errors on teardown.
+      }
+    };
+  }, []);
+
+  // Replace source in place when falling back or retrying to another URI.
+  useEffect(() => {
+    if (!player || loadedUriRef.current === activeUri) return;
+    let cancelled = false;
+    loadedUriRef.current = activeUri;
+    void player
+      .replaceAsync(videoSource)
+      .then(() => {
+        if (cancelled) return;
+        try {
+          configurePlayerForRole(player, {
+            active: activeRef.current,
+            muted: snapshotRef.current.muted,
+            suspended: suspendedRef.current,
+            isLocalFile: activeUri.startsWith('file://'),
+            firstFrameRendered: false,
+            networkMode: networkModeRef.current,
+          });
+        } catch {
+          // Ignore if player already released.
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setStatusState({ uri: activeUri, status: 'error' });
+        emitSnapshot({ status: 'error' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [player, activeUri, videoSource, emitSnapshot]);
 
   const status: VideoPlayerStatus =
-    statusState && statusState.uri === activeUri ? statusState.status : player.status;
+    statusState && statusState.uri === activeUri
+      ? statusState.status
+      : (player?.status ?? 'loading');
   const firstFrameRendered = renderedUri === activeUri;
 
   if (
+    active &&
     status === 'error' &&
     cachedUri &&
     cachedUri.startsWith('file://') &&
@@ -185,14 +403,8 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
     setActiveUri(cachedUri);
   }
 
-  const { handleFirstFrameRender } = useVideoNaturalSize({
-    player,
-    uri: activeUri,
-    videoViewRef,
-    onVideoSize,
-  });
-
   useEffect(() => {
+    if (!player || !active) return;
     let playerDuration: number | undefined;
     try {
       playerDuration = player.duration;
@@ -204,9 +416,51 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
       firstFrameRendered,
       duration: resolveVideoDurationSeconds(playerDuration, initialDurationSec),
     });
-  }, [status, firstFrameRendered, initialDurationSec, activeUri, player, emitSnapshot]);
+  }, [status, firstFrameRendered, initialDurationSec, activeUri, active, player, emitSnapshot]);
+
+  // Promote/demote pooled players in place when horizontal swipe changes the active slide.
+  useEffect(() => {
+    if (!player) return;
+    const wasActive = prevActiveRef.current;
+    prevActiveRef.current = active;
+    if (wasActive === active) return;
+
+    try {
+      if (active) {
+        configurePlayerForRole(player, {
+          active: true,
+          muted: initialMutedRef.current,
+          suspended: suspendedRef.current,
+          isLocalFile: activeUri.startsWith('file://'),
+          firstFrameRendered: renderedUriRef.current === activeUri,
+          networkMode: networkModeRef.current,
+        });
+        emitSnapshot({
+          status: player.status,
+          playing: player.playing,
+          muted: player.muted,
+          currentTime: readFiniteNonNegative(player.currentTime, 0),
+          duration: resolveVideoDurationSeconds(player.duration, initialDurationRef.current),
+          firstFrameRendered: renderedUriRef.current === activeUri,
+        });
+      } else {
+        configurePlayerForRole(player, {
+          active: false,
+          muted: true,
+          suspended: true,
+          isLocalFile: activeUri.startsWith('file://'),
+          firstFrameRendered: renderedUriRef.current === activeUri,
+          networkMode: networkModeRef.current,
+          resetPlayhead: true,
+        });
+      }
+    } catch {
+      // Native player may already be released during rapid transitions.
+    }
+  }, [player, active, activeUri, emitSnapshot]);
 
   useEffect(() => {
+    if (!player || !active) return;
     const wasSuspended = prevSuspendedRef.current;
     const nextSuspended = Boolean(suspended);
     prevSuspendedRef.current = nextSuspended;
@@ -226,36 +480,49 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
     } catch {
       // Native player may already be released during modal dismissal.
     }
-  }, [suspended, player]);
+  }, [suspended, player, active]);
 
   useEffect(() => {
-    if (autoPlayTargetUri === activeUri && status === 'readyToPlay' && !suspendedRef.current) {
+    if (
+      player &&
+      active &&
+      autoPlayTargetUri === activeUri &&
+      status === 'readyToPlay' &&
+      !suspendedRef.current
+    ) {
       try {
         player.play();
       } catch {
         // Native player may already be released during modal dismissal.
       }
     }
-  }, [autoPlayTargetUri, activeUri, status, player]);
+  }, [autoPlayTargetUri, activeUri, status, player, active]);
 
   useEffect(() => {
+    if (!player) return;
     let cancelled = false;
 
-    try {
-      emitSnapshot({
-        status: player.status,
-        playing: player.playing,
-        muted: player.muted,
-        currentTime: readFiniteNonNegative(player.currentTime, 0),
-        duration: resolveVideoDurationSeconds(player.duration, initialDurationRef.current),
-      });
-    } catch {
-      // Native player may already be released during rapid teardown.
+    if (active) {
+      try {
+        emitSnapshot({
+          status: player.status,
+          playing: player.playing,
+          muted: player.muted,
+          currentTime: readFiniteNonNegative(player.currentTime, 0),
+          duration: resolveVideoDurationSeconds(player.duration, initialDurationRef.current),
+        });
+      } catch {
+        // Native player may already be released during rapid teardown.
+      }
     }
 
     const statusSub = player.addListener('statusChange', ({ status: nextStatus }) => {
       if (cancelled) return;
       setStatusState({ uri: activeUri, status: nextStatus });
+
+      if (!activeRef.current) {
+        return;
+      }
 
       let playerPlaying = snapshotRef.current.playing;
       let playerMuted = snapshotRef.current.muted;
@@ -318,24 +585,24 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
     });
 
     const playingSub = player.addListener('playingChange', ({ isPlaying }) => {
-      if (cancelled) return;
+      if (cancelled || !activeRef.current) return;
       emitSnapshot({ playing: isPlaying });
     });
 
     const mutedSub = player.addListener('mutedChange', ({ muted: nextMuted }) => {
-      if (cancelled) return;
+      if (cancelled || !activeRef.current) return;
       emitSnapshot({ muted: nextMuted });
     });
 
     const sourceSub = player.addListener('sourceLoad', ({ duration: loadedDuration }) => {
-      if (cancelled) return;
+      if (cancelled || !activeRef.current) return;
       emitSnapshot({
         duration: resolveVideoDurationSeconds(loadedDuration, initialDurationRef.current),
       });
     });
 
     const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
-      if (cancelled) return;
+      if (cancelled || !activeRef.current) return;
       const nextTime = readFiniteNonNegative(currentTime, snapshotRef.current.currentTime);
       let resolvedDuration = snapshotRef.current.duration;
       try {
@@ -367,9 +634,11 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
       sourceSub.remove();
       timeSub.remove();
     };
-  }, [player, activeUri, fallbackUri, cachedUri, autoPlayTargetUri, emitSnapshot]);
+  }, [player, active, activeUri, fallbackUri, cachedUri, autoPlayTargetUri, emitSnapshot]);
 
   const handleRetry = useCallback(() => {
+    const activePlayer = playerRef.current;
+    if (!activePlayer) return;
     const nextUri =
       cachedUri && cachedUri.startsWith('file://')
         ? cachedUri
@@ -382,12 +651,12 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
     }
     setStatusState({ uri: activeUri, status: 'loading' });
     emitSnapshot({ status: 'loading', firstFrameRendered: false });
-    void player
+    void activePlayer
       .replaceAsync(videoSource)
       .then(() => {
-        if (suspendedRef.current) return;
+        if (suspendedRef.current || !activeRef.current) return;
         try {
-          player.play();
+          activePlayer.play();
         } catch {
           // Ignore if player already released.
         }
@@ -396,9 +665,12 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
         setStatusState({ uri: activeUri, status: 'error' });
         emitSnapshot({ status: 'error' });
       });
-  }, [cachedUri, fallbackUri, uri, activeUri, player, videoSource, emitSnapshot]);
+  }, [cachedUri, fallbackUri, uri, activeUri, videoSource, emitSnapshot]);
 
   useEffect(() => {
+    if (!player || !active) {
+      return undefined;
+    }
     const handle: TaskVideoPlayerHandle = {
       togglePlay: () => {
         if (suspendedRef.current) return;
@@ -460,23 +732,41 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
     return () => {
       onControlsReadyRef.current?.(null);
     };
-  }, [player, handleRetry, emitSnapshot]);
+  }, [player, active, handleRetry, emitSnapshot]);
 
-  const videoViewNode = (
-    <VideoView
-      ref={videoViewRef}
-      player={player}
-      style={FULL_BLEED_VIDEO_STYLE}
-      contentFit={contentFit}
-      nativeControls={nativeControls}
-      playsInline
-      onFirstFrameRender={() => {
-        setRenderedUri(activeUri);
-        handleFirstFrameRender();
-        emitSnapshot({ firstFrameRendered: true });
-      }}
-    />
-  );
+  const handleFirstFrame = useCallback(() => {
+    setRenderedUri(activeUri);
+    const activePlayer = playerRef.current;
+    if (activePlayer && activeRef.current && Platform.OS !== 'web' && !activeUri.startsWith('file://')) {
+      applyPlayerBufferOptions(activePlayer, {
+        isLocalFile: false,
+        phase: 'steady',
+        networkMode: networkModeRef.current,
+      });
+    }
+    emitSnapshot({ firstFrameRendered: true });
+    onFirstFrameRef.current?.();
+  }, [activeUri, emitSnapshot]);
+
+  const videoViewNode = player ? (
+    <>
+      <TaskVideoNaturalSizeBridge
+        player={player}
+        uri={activeUri}
+        videoViewRef={videoViewRef}
+        onVideoSize={onVideoSize}
+      />
+      <VideoView
+        ref={videoViewRef}
+        player={player}
+        style={FULL_BLEED_VIDEO_STYLE}
+        contentFit={contentFit}
+        nativeControls={nativeControls}
+        playsInline
+        onFirstFrameRender={handleFirstFrame}
+      />
+    </>
+  ) : null;
 
   return (
     <View style={styles.root}>
@@ -495,8 +785,17 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
         />
       ) : null}
 
+      {nativeControls ? (
+        videoViewNode
+      ) : (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {videoViewNode}
+        </View>
+      )}
+
       {posterSource && !showAmbientBackdrop && !firstFrameRendered ? (
         <Image
+          pointerEvents="none"
           source={posterSource}
           accessibilityLabel=""
           accessibilityElementsHidden
@@ -509,15 +808,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
         />
       ) : null}
 
-      {nativeControls ? (
-        videoViewNode
-      ) : (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          {videoViewNode}
-        </View>
-      )}
-
-      {status === 'loading' && !firstFrameRendered ? (
+      {active && status === 'loading' && !firstFrameRendered ? (
         <View pointerEvents="none" style={styles.centerOverlay}>
           <View style={styles.loadingPill}>
             <ActivityIndicator size="small" color={COLORS.textPrimary} />
@@ -525,7 +816,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
         </View>
       ) : null}
 
-      {status === 'error' ? (
+      {active && status === 'error' ? (
         <View style={styles.centerOverlay}>
           <View style={styles.errorCard}>
             <Text style={styles.errorText}>{t('viewer.videoLoadFailed')}</Text>

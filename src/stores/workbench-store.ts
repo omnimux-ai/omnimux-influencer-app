@@ -34,6 +34,7 @@ import { loadExploreFeedCache } from '@/services/storage/explore-feed-cache-stor
 import { useAuthStore } from './auth-store';
 import { create } from 'zustand';
 import {
+  acquireWorkCachePlaybackYield,
   bindWorkbenchStoreApi,
   pauseWorkCacheForBackground,
   resumeWorkCacheFromBackground,
@@ -67,6 +68,7 @@ import { createWorksUpscaleSlice } from './workbench/works-upscale-slice';
 import type { WorkbenchState } from './workbench/types';
 
 export {
+  acquireWorkCachePlaybackYield,
   pauseWorkCacheForBackground,
   resumeWorkCacheFromBackground,
 };

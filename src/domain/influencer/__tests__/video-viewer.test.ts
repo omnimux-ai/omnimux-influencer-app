@@ -188,7 +188,17 @@ describe('FullscreenVideoViewer Apple Photos contract', () => {
     expect(modalSrc).toContain('suspended={confirmingDelete || reportingWork}');
     expect(modalSrc).toContain('presentation="modal"');
     expect(modalSrc).toContain('presentation="overlay"');
+    expect(modalSrc).toContain('resolveCachedVideoPosterSync');
+    expect(modalSrc).toContain('acquireThumbnailExtractionPause');
+    expect(modalSrc).toContain('acquireWorkCachePlaybackYield');
+    expect(modalSrc).toContain('galleryItems={videoGalleryItems.length > 1 ? videoGalleryItems : undefined}');
     expect(modalSrc).not.toContain('previewMediaBox');
     expect(modalSrc).not.toMatch(/<Modal[\s>]/);
+
+    expect(viewerSrc).toContain('resolveVideoViewerStageKey');
+    expect(viewerSrc).toContain('shouldPrebufferAdjacentVideoSlide');
+    expect(viewerSrc).toContain('pagerXAnim');
+    expect(playerSrc).toContain('claimPrebufferedWorkVideo');
+    expect(playerSrc).toContain('resolveTaskVideoBufferOptions');
   });
 });

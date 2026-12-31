@@ -163,6 +163,9 @@ function RootSessionCoordinator() {
         void import('@/services/media/video-thumbnail-service')
           .then((mod) => mod.clearMemoryThumbnailCache())
           .catch(() => undefined);
+        void import('@/services/media/work-video-prebuffer')
+          .then((mod) => mod.clearPrebufferedWorkVideos())
+          .catch(() => undefined);
       }
       if (wasBg && nextState === 'active') {
         resumeWorkCacheFromBackground();
@@ -175,6 +178,9 @@ function RootSessionCoordinator() {
         ? AppState.addEventListener('memoryWarning', () => {
             void import('@/services/media/video-thumbnail-service')
               .then((mod) => mod.clearMemoryThumbnailCache({ dropDiskUris: true }))
+              .catch(() => undefined);
+            void import('@/services/media/work-video-prebuffer')
+              .then((mod) => mod.clearPrebufferedWorkVideos())
               .catch(() => undefined);
             appQueryClient.clear();
             if (Platform.OS !== 'web' && typeof Image.clearMemoryCache === 'function') {
