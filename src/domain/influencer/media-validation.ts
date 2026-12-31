@@ -229,18 +229,47 @@ export function validateImageCandidate(
   return { ok: true };
 }
 
-const HOST_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const HOST_LABEL_CHARS_RE = /^[a-z0-9-]+$/;
 const IPV4_LITERAL_RE = /^\d+(?:\.\d+){3}$/;
-const R2_PRESIGN_HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+r2\.cloudflarestorage\.com$/;
-const VOLC_TOS_S3_PRESIGN_HOST_RE =
-  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)?tos-s3-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.volces\.com$/;
+const R2_SUFFIX_LABELS = ['r2', 'cloudflarestorage', 'com'] as const;
+const VOLC_TOS_S3_PREFIX = 'tos-s3-';
 
-function isValidMultiLabelHostname(hostname: string): boolean {
+function isValidHostLabel(label: string): boolean {
+  return (
+    label.length >= 1 &&
+    label.length <= 63 &&
+    label[0] !== '-' &&
+    label[label.length - 1] !== '-' &&
+    HOST_LABEL_CHARS_RE.test(label)
+  );
+}
+
+function parseValidMultiLabelHostname(hostname: string): string[] | null {
   if (!hostname || hostname.length > 253 || IPV4_LITERAL_RE.test(hostname)) {
-    return false;
+    return null;
   }
   const labels = hostname.split('.');
-  return labels.length >= 2 && labels.every((label) => HOST_LABEL_RE.test(label));
+  if (labels.length < 2 || !labels.every((label) => isValidHostLabel(label))) {
+    return null;
+  }
+  return labels;
+}
+
+function isR2PresignHostLabels(labels: readonly string[]): boolean {
+  if (labels.length < 4) return false;
+  const offset = labels.length - R2_SUFFIX_LABELS.length;
+  return R2_SUFFIX_LABELS.every((expected, idx) => labels[offset + idx] === expected);
+}
+
+function isVolcTosS3PresignHostLabels(labels: readonly string[]): boolean {
+  if (labels.length !== 3 && labels.length !== 4) return false;
+  if (labels[labels.length - 2] !== 'volces' || labels[labels.length - 1] !== 'com') {
+    return false;
+  }
+  const endpointLabel = labels[labels.length - 3];
+  if (!endpointLabel.startsWith(VOLC_TOS_S3_PREFIX)) return false;
+  const region = endpointLabel.slice(VOLC_TOS_S3_PREFIX.length);
+  return region.length > 0 && region[0] !== '-';
 }
 
 export function isTrustedPresignUploadHostname(
@@ -248,10 +277,11 @@ export function isTrustedPresignUploadHostname(
   extraAllowedHosts: readonly string[] = [],
 ): boolean {
   const host = hostname.trim().toLowerCase();
-  if (!isValidMultiLabelHostname(host)) {
+  const labels = parseValidMultiLabelHostname(host);
+  if (!labels) {
     return false;
   }
-  if (R2_PRESIGN_HOST_RE.test(host) || VOLC_TOS_S3_PRESIGN_HOST_RE.test(host)) {
+  if (isR2PresignHostLabels(labels) || isVolcTosS3PresignHostLabels(labels)) {
     return true;
   }
   for (const rawEntry of extraAllowedHosts) {
@@ -259,12 +289,12 @@ export function isTrustedPresignUploadHostname(
     if (!entry) continue;
     if (entry.startsWith('.')) {
       const suffixHost = entry.slice(1);
-      if (isValidMultiLabelHostname(suffixHost) && host.endsWith(entry) && host.length > entry.length) {
+      if (parseValidMultiLabelHostname(suffixHost) && host.endsWith(entry) && host.length > entry.length) {
         return true;
       }
       continue;
     }
-    if (isValidMultiLabelHostname(entry) && host === entry) {
+    if (parseValidMultiLabelHostname(entry) && host === entry) {
       return true;
     }
   }
