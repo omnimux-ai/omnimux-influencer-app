@@ -12,6 +12,7 @@ import {
   type ImageModelPriceEntry,
 } from './pricing';
 import { sanitizePublicStyleAssetTitle } from './public-style-assets';
+import { isPublicHttpsMediaUrl } from './remote-media-expiry';
 import { buildHeadlessFullBodyRule } from './styling-studio-sheet-prompt';
 import type {
   IdentityImageModelId,
@@ -648,7 +649,7 @@ export function quoteCnCharacterDesignCredits(params: {
 
 /** Checks whether a CN cloud asset ref can safely be passed as a visual reference image URL. */
 export function isCnCloudRefVisualEligible(ref: CharacterDesignCloudRef): boolean {
-  if (typeof ref.imageUrl !== 'string' || !ref.imageUrl.trim().startsWith('https://')) {
+  if (typeof ref.imageUrl !== 'string' || !isPublicHttpsMediaUrl(ref.imageUrl)) {
     return false;
   }
   if (

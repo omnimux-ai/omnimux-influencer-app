@@ -14,7 +14,7 @@ import { isLocalImportedTask } from '@/domain/influencer/local-works';
 import { LOCAL_VIDEO_UPLOAD_CACHE_MAX_ENTRIES, buildScopedLocalUploadCacheKey, buildScopedVideoSourceCacheKey, createScopedUploadCache, filterUnreplacedOptimisticTasks, isOptimisticTask, mergeWorksWithOptimisticTasks } from '@/domain/influencer/optimistic-tasks';
 import { buildLinkImportTelemetryHeaders, isValidResearchImportId, shouldReportLinkTelemetry, type LinkImportReportPayload } from '@/domain/influencer/link-telemetry';
 import { isDirectHttpMediaUrl, isOwnedGatewayReferenceUrl } from '@/domain/influencer/media-save';
-import { resolveReusableRemoteUrl } from '@/domain/influencer/remote-media-expiry';
+import { isHttpSchemeUrl, isPublicHttpsMediaUrl, resolveReusableRemoteUrl } from '@/domain/influencer/remote-media-expiry';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import { filterHiddenTasks } from '@/domain/influencer/network-resilience';
 import { flattenUniqueTaskPages } from '@/domain/influencer/pagination';
@@ -977,8 +977,8 @@ export async function uploadLocalOrAssetImageToGateway(params: {
   const { source } = params;
   if (source === undefined || source === null || source === '') return null;
   if (typeof source === 'string') {
-    if (source.startsWith('http')) {
-      return { url: source };
+    if (isHttpSchemeUrl(source)) {
+      return isPublicHttpsMediaUrl(source) ? { url: source.trim() } : null;
     }
     if (source.startsWith('mock://')) return null;
     const doUpload = async (): Promise<UploadedRemoteFile> => {
@@ -1072,7 +1072,7 @@ export async function uploadUpscaleLocalImageToGateway(params: {
 }): Promise<UploadedRemoteFile> {
   const { item } = params;
   const hasLocalFallback =
-    typeof item.uri === 'string' && !item.uri.startsWith('http') && !item.uri.startsWith('mock://');
+    typeof item.uri === 'string' && !isHttpSchemeUrl(item.uri) && !item.uri.startsWith('mock://');
   const reusableRemote = !params.forceReupload
     ? resolveReusableRemoteUrl({
         remoteUrl: item.remoteUrl,
@@ -1086,8 +1086,11 @@ export async function uploadUpscaleLocalImageToGateway(params: {
   if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
     throw new GatewayError(tActive('store.wb.livePickRealImage'));
   }
-  if (typeof item.uri === 'string' && item.uri.startsWith('http')) {
-    return { url: item.uri };
+  if (typeof item.uri === 'string' && isHttpSchemeUrl(item.uri)) {
+    if (!isPublicHttpsMediaUrl(item.uri)) {
+      throw new GatewayError(tActive('store.wb.imageUploadFailed'));
+    }
+    return { url: item.uri.trim() };
   }
   if (typeof item.uri !== 'string') {
     throw new GatewayError(tActive('store.wb.livePickImageFromAlbum'));
@@ -1239,7 +1242,7 @@ export function isRefVideoReadyWithoutUpload(
 ): boolean {
   const hasLocalFallback =
     typeof refVideo.uri === 'string' &&
-    !refVideo.uri.startsWith('http') &&
+    !isHttpSchemeUrl(refVideo.uri) &&
     !refVideo.uri.startsWith('mock://');
   if (
     resolveReusableRemoteUrl({
@@ -1281,7 +1284,7 @@ export async function resolveAndUploadRefVideoToGateway(params: {
 
   const hasLocalFallback =
     typeof refVideo.uri === 'string' &&
-    !refVideo.uri.startsWith('http') &&
+    !isHttpSchemeUrl(refVideo.uri) &&
     !refVideo.uri.startsWith('mock://');
   const reusableUploadedUrl = resolveReusableRemoteUrl({
     remoteUrl: refVideo.uploadedGatewayUrl,
@@ -1508,7 +1511,7 @@ export function areStylingUploadsReadyInCache(
   for (const subject of subjects) {
     const hasLocalFallback =
       typeof subject.uri === 'string' &&
-      !subject.uri.startsWith('http') &&
+      !isHttpSchemeUrl(subject.uri) &&
       !subject.uri.startsWith('mock://');
     const reusableRemote = resolveReusableRemoteUrl({
       remoteUrl: subject.remoteUrl,
@@ -1517,7 +1520,7 @@ export function areStylingUploadsReadyInCache(
     });
     const ready =
       Boolean(reusableRemote) ||
-      (typeof subject.uri === 'string' && subject.uri.startsWith('http')) ||
+      (typeof subject.uri === 'string' && isPublicHttpsMediaUrl(subject.uri)) ||
       (() => {
         const key = buildScopedLocalUploadCacheKey(scope, subject.uri);
         return Boolean(key && localImageUploadCache.peekResolved(key));
@@ -1530,7 +1533,7 @@ export function areStylingUploadsReadyInCache(
       if (ref.publicAsset) {
         continue;
       }
-      if (typeof ref.uri === 'string' && ref.uri.startsWith('http')) {
+      if (typeof ref.uri === 'string' && isPublicHttpsMediaUrl(ref.uri)) {
         continue;
       }
       const key = buildScopedLocalUploadCacheKey(scope, ref.uri);
@@ -1545,7 +1548,7 @@ export function areStylingUploadsReadyInCache(
     for (const [slotKey, custom] of Object.entries(input.customUploadSlots)) {
       if (!custom) continue;
       if (isStudioSheet && !isSlotAllowedInThreeView(slotKey as StylingRefSlot)) continue;
-      if (typeof custom.uri === 'string' && custom.uri.startsWith('http')) {
+      if (typeof custom.uri === 'string' && isPublicHttpsMediaUrl(custom.uri)) {
         continue;
       }
       const key = buildScopedLocalUploadCacheKey(scope, custom.uri);

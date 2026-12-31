@@ -8,7 +8,7 @@ import { areTaskListsEqual, hasActiveGatewayTasks, prependTaskToWorks } from '@/
 import { isLocalImportedTask } from '@/domain/influencer/local-works';
 import { buildOptimisticTask, buildScopedLocalUploadCacheKey, buildScopedVideoSourceCacheKey, isOptimisticTask, isOptimisticTaskId } from '@/domain/influencer/optimistic-tasks';
 import { isOwnedGatewayReferenceUrl } from '@/domain/influencer/media-save';
-import { resolveReusableRemoteUrl } from '@/domain/influencer/remote-media-expiry';
+import { isHttpSchemeUrl, isPublicHttpsMediaUrl, resolveReusableRemoteUrl } from '@/domain/influencer/remote-media-expiry';
 import { DEFAULT_UPLOAD_CONCURRENCY, addHiddenWorkId, runWithConcurrencyLimit } from '@/domain/influencer/network-resilience';
 import { TASKS_PAGE_SIZE, computeTaskPageHasMore } from '@/domain/influencer/pagination';
 import { quoteCharacterCredits } from '@/domain/influencer/pricing';
@@ -243,7 +243,7 @@ export function createWorksUpscaleSlice(
       if (source.kind === 'task') return true;
       const hasLocalFallback =
         typeof source.uri === 'string' &&
-        !source.uri.startsWith('http') &&
+        !isHttpSchemeUrl(source.uri) &&
         !source.uri.startsWith('mock://');
       if (
         resolveReusableRemoteUrl({
@@ -289,7 +289,7 @@ export function createWorksUpscaleSlice(
           } else {
             const hasLocalFallback =
               typeof source.uri === 'string' &&
-              !source.uri.startsWith('http') &&
+              !isHttpSchemeUrl(source.uri) &&
               !source.uri.startsWith('mock://');
             videoUrl = resolveReusableRemoteUrl({
               remoteUrl: source.uploadedGatewayUrl,
@@ -505,13 +505,13 @@ export function createWorksUpscaleSlice(
         }
         if (
           !item.remoteUrl &&
-          !(typeof item.uri === 'string' && item.uri.startsWith('http')) &&
+          !(typeof item.uri === 'string' && isPublicHttpsMediaUrl(item.uri)) &&
           typeof item.uri !== 'string'
         ) {
           useToastStore.getState().show(tActive('store.wb.livePickImageFromAlbum'), 'error');
           return false;
         }
-        if (!item.remoteUrl && !(typeof item.uri === 'string' && item.uri.startsWith('http'))) {
+        if (!item.remoteUrl && !(typeof item.uri === 'string' && isPublicHttpsMediaUrl(item.uri))) {
           const preCheck = validateUpscaleImageCandidate(
             {
               fileNameOrUri: item.fileName || String(item.uri),
@@ -553,7 +553,7 @@ export function createWorksUpscaleSlice(
       return source.items.every((item) => {
         const hasLocalFallback =
           typeof item.uri === 'string' &&
-          !item.uri.startsWith('http') &&
+          !isHttpSchemeUrl(item.uri) &&
           !item.uri.startsWith('mock://');
         if (
           resolveReusableRemoteUrl({
@@ -564,7 +564,7 @@ export function createWorksUpscaleSlice(
         ) {
           return true;
         }
-        if (typeof item.uri === 'string' && item.uri.startsWith('http')) return true;
+        if (typeof item.uri === 'string' && isPublicHttpsMediaUrl(item.uri)) return true;
         const key = buildScopedLocalUploadCacheKey(scope, item.uri);
         return Boolean(key && localImageUploadCache.peekResolved(key));
       });

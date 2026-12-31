@@ -1,6 +1,7 @@
 import {
   GATEWAY_TEMP_UPLOAD_SAFETY_MARGIN_MS,
   extractGatewayFileIdFromUrl,
+  isPublicHttpsMediaUrl,
   isTemporaryGatewayUploadUrl,
   resolveReusableRemoteUrl,
 } from './remote-media-expiry';
@@ -127,7 +128,7 @@ export function resolveAssetAvailability(params: {
 
   if (
     trimmedRemote &&
-    (trimmedRemote.startsWith('http://') || trimmedRemote.startsWith('https://')) &&
+    isPublicHttpsMediaUrl(trimmedRemote) &&
     !isTemporaryGatewayUploadUrl(trimmedRemote) &&
     !hasExplicitFileId &&
     !params.cloudProbe

@@ -3,6 +3,8 @@ import {
   DEFAULT_FALLBACK_TEMP_UPLOAD_TTL_MS,
   GATEWAY_TEMP_UPLOAD_SAFETY_MARGIN_MS,
   isGatewayStaleReferenceImageError,
+  isHttpSchemeUrl,
+  isPublicHttpsMediaUrl,
   isTemporaryGatewayUploadUrl,
   parseGatewayUploadExpiresAt,
   resolveReusableRemoteUrl,
@@ -302,5 +304,172 @@ describe('remote-media-expiry', () => {
       }),
     );
     expect(parsedIdentities.identities[0]?.remoteShotExpiresAt).toEqual({ front: expiry });
+  });
+
+  it('validates public HTTPS media URLs and rejects loopback, private IPs, credentials, and plain HTTP', () => {
+    expect(isHttpSchemeUrl('http://localhost:3000/a.png')).toBe(true);
+    expect(isHttpSchemeUrl('HTTPS://cdn.example.com/a.png')).toBe(true);
+    expect(isHttpSchemeUrl('file:///docs/a.png')).toBe(false);
+    expect(isHttpSchemeUrl('blob:http://localhost/temp-1')).toBe(false);
+
+    expect(isPublicHttpsMediaUrl('https://api.example.cn/media/portrait.png')).toBe(true);
+    expect(isPublicHttpsMediaUrl('https://cdn.example.com/path?sig=1')).toBe(true);
+    expect(isPublicHttpsMediaUrl('https://[2606:4700::1]/media/a.png')).toBe(true);
+
+    const rejected = [
+      '',
+      'file:///docs/front.jpg',
+      'http://example.com/a.jpg',
+      'http://localhost:3000/v1/tasks/t1/artifacts/image/content',
+      'https://localhost/a.jpg',
+      'https://sub.localhost/a.jpg',
+      'https://printer.local/a.jpg',
+      'https://service.internal/a.jpg',
+      'https://intranet/a.jpg',
+      'https://0.0.0.0/a.jpg',
+      'https://10.0.0.1/a.jpg',
+      'https://100.64.0.1/a.jpg',
+      'https://100.127.255.254/a.jpg',
+      'https://127.0.0.1:8443/a.jpg',
+      'https://169.254.169.254/latest/meta-data',
+      'https://172.16.0.1/a.jpg',
+      'https://172.31.255.255/a.jpg',
+      'https://192.168.1.10/a.jpg',
+      'https://224.0.0.1/a.jpg',
+      'https://[::]/a.jpg',
+      'https://[::1]/a.jpg',
+      'https://[::ffff:127.0.0.1]/a.jpg',
+      'https://[::ffff:7f00:1]/a.jpg',
+      'https://[::ffff:192.168.1.5]/a.jpg',
+      'https://[fe80::1]/a.jpg',
+      'https://[fc00::1]/a.jpg',
+      'https://[fd12::1]/a.jpg',
+      'https://[ff02::1]/a.jpg',
+      'https://user:pass@cdn.example.com/a.jpg',
+      `https://cdn.example.com/${'a'.repeat(2040)}`,
+    ];
+    for (const candidate of rejected) {
+      expect(isPublicHttpsMediaUrl(candidate)).toBe(false);
+    }
+
+    expect(
+      resolveReusableRemoteUrl({
+        remoteUrl: 'http://localhost:3000/v1/tasks/t1/artifacts/image/content',
+        expiresAt: BASE_NOW + 60_000,
+        hasLocalFallback: false,
+        nowMs: BASE_NOW,
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveReusableRemoteUrl({
+        remoteUrl: 'http://example.com/a.jpg',
+        expiresAt: undefined,
+        hasLocalFallback: false,
+        nowMs: BASE_NOW,
+      }),
+    ).toBeUndefined();
+  });
+
+  it('self-heals stale localhost identity shots on persistence parse and strips them from motion plan and style history', () => {
+    const publicPreview = 'https://api.example.cn/v1/tasks/task_1/artifacts/image/content';
+    const staleLocalhost = 'http://localhost:3000/v1/tasks/task_1/artifacts/image/content';
+    const expiry = BASE_NOW + 24 * 60 * 60 * 1000;
+
+    const healed = parsePersistedIdentityPayloadRaw(
+      JSON.stringify({
+        defaultIdentityId: 'gw_task_1',
+        identities: [
+          {
+            id: 'gw_task_1',
+            name: '角色形象',
+            sourceType: 'generated',
+            previewAsset: publicPreview,
+            shots: { front: staleLocalhost },
+            remoteShots: { front: staleLocalhost },
+            remoteShotExpiresAt: { front: expiry },
+            remoteShotFileIds: { front: 'file_stale12345678' },
+          },
+          {
+            id: 'id_2',
+            name: '无有效预览',
+            shots: { front: staleLocalhost },
+            remoteShots: { front: staleLocalhost },
+            remoteShotExpiresAt: { front: expiry },
+            remoteShotFileIds: { front: 'file_stale99999999' },
+          },
+        ],
+      }),
+    );
+
+    expect(healed.identities[0]?.shots.front).toBe(publicPreview);
+    expect(healed.identities[0]?.remoteShots?.front).toBe(publicPreview);
+    expect(healed.identities[0]?.remoteShotExpiresAt).toBeUndefined();
+    expect(healed.identities[0]?.remoteShotFileIds).toBeUndefined();
+
+    expect(healed.identities[1]?.shots.front).toBeUndefined();
+    expect(healed.identities[1]?.remoteShots).toBeUndefined();
+    expect(healed.identities[1]?.remoteShotExpiresAt).toBeUndefined();
+    expect(healed.identities[1]?.remoteShotFileIds).toBeUndefined();
+
+    const plan = buildMotionReferencePlan({
+      nowMs: BASE_NOW,
+      identity: {
+        id: 'gw_task_1',
+        sourceType: 'generated',
+        previewAsset: publicPreview,
+        shots: { front: staleLocalhost },
+        remoteShots: { front: staleLocalhost },
+      },
+      styleRefs: [
+        {
+          dim: 'outfit',
+          label: '自选服装',
+          localUri: 'file:///docs/style-ref-history/outfit-local.jpg',
+          remoteUrl: staleLocalhost,
+        },
+      ],
+      customRefs: [
+        {
+          id: 'c1',
+          label: '补充参考',
+          uri: staleLocalhost,
+        },
+      ],
+    });
+
+    expect(plan).toHaveLength(2);
+    expect(plan[0]).toMatchObject({
+      kind: 'identity',
+      slot: 'front',
+      remoteUrl: publicPreview,
+    });
+    expect(plan[0]?.localUri).toBeUndefined();
+    expect(plan[1]).toMatchObject({
+      kind: 'style',
+      dim: 'outfit',
+      remoteUrl: undefined,
+      localUri: 'file:///docs/style-ref-history/outfit-local.jpg',
+    });
+
+    const history = createEmptyStyleReferenceHistory();
+    history.outfit.push({
+      id: 'srh_outfit_stale',
+      dim: 'outfit',
+      label: '自选服装',
+      sourceKind: 'album',
+      uri: 'file:///docs/style-ref-history/srh_outfit_stale.jpg',
+      remoteUrl: staleLocalhost,
+      sourceUri: 'file:///docs/style-ref-history/srh_outfit_stale.jpg',
+      sourceRemoteUrl: staleLocalhost,
+      viewMode: 'original',
+      createdAt: BASE_NOW,
+      lastUsedAt: BASE_NOW,
+    });
+    const parsedHistory = parseStyleReferenceHistoryPayloadRaw(
+      serializeStyleReferenceHistoryPayload(history),
+    );
+    expect(parsedHistory.outfit[0]?.uri).toBe('file:///docs/style-ref-history/srh_outfit_stale.jpg');
+    expect(parsedHistory.outfit[0]?.remoteUrl).toBeUndefined();
+    expect(parsedHistory.outfit[0]?.sourceRemoteUrl).toBeUndefined();
   });
 });

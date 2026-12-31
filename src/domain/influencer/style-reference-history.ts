@@ -1,4 +1,5 @@
 import type { IdentityStorageScope } from './identity-scope';
+import { isPublicHttpsMediaUrl } from './remote-media-expiry';
 import {
   STYLE_EXTRACT_DIMENSIONS,
   STYLE_EXTRACT_DIM_META,
@@ -167,7 +168,7 @@ function isSameStyleHistoryEntry(
 }
 
 function isNonEmptyHttpUrl(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().startsWith('http');
+  return typeof value === 'string' && isPublicHttpsMediaUrl(value);
 }
 
 function isBlobUri(value: unknown): boolean {

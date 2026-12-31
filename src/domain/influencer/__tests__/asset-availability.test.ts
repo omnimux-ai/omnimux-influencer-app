@@ -267,4 +267,21 @@ describe('probe helpers and style history helpers', () => {
     });
     expect(idleRec.sourceRemoteFileId).toBe('file_aaaa1111bbbb2222');
   });
+
+  test('does not treat plain HTTP or localhost URLs as ready_cloud', () => {
+    expect(
+      resolveAssetAvailability({
+        remoteUrl: 'http://localhost:3000/v1/tasks/t1/artifacts/image/content',
+        hasLocalFile: true,
+        nowMs: NOW,
+      }),
+    ).toBe('local_recoverable');
+    expect(
+      resolveAssetAvailability({
+        remoteUrl: 'http://localhost:3000/v1/tasks/t1/artifacts/image/content',
+        hasLocalFile: false,
+        nowMs: NOW,
+      }),
+    ).toBe('unknown_offline');
+  });
 });

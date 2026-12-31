@@ -12,7 +12,7 @@ import { getIdentityModelMeta } from '@/domain/influencer/identity-design';
 import { buildIdentityFromCompletedTask, normalizeGatewayTask, prependTaskToWorks } from '@/domain/influencer/live-adapters';
 import { isLocalImportedTask } from '@/domain/influencer/local-works';
 import { buildOptimisticStylingTask, buildScopedLocalUploadCacheKey, shouldEagerPreuploadLocalVideo } from '@/domain/influencer/optimistic-tasks';
-import { isGatewayStaleReferenceImageError, isTemporaryGatewayUploadUrl, resolveReusableRemoteUrl } from '@/domain/influencer/remote-media-expiry';
+import { isGatewayStaleReferenceImageError, isHttpSchemeUrl, isTemporaryGatewayUploadUrl, resolveReusableRemoteUrl } from '@/domain/influencer/remote-media-expiry';
 import { DEFAULT_UPLOAD_CONCURRENCY, runWithConcurrencyLimit } from '@/domain/influencer/network-resilience';
 import { publicStyleReferenceKey, type PublicStyleReference } from '@/domain/influencer/public-style-assets';
 import { pinDefaultIdentityFirst } from '@/domain/influencer/remake-recipe';
@@ -240,7 +240,7 @@ export function createStylingSlice(
         hasLocalFallback: true,
       }) ||
       typeof item.uri !== 'string' ||
-      item.uri.startsWith('http') ||
+      isHttpSchemeUrl(item.uri) ||
       item.uri.startsWith('mock://')
     ) {
       return;
@@ -728,7 +728,7 @@ export function createStylingSlice(
             async (subject) => {
               const hasLocalFallback =
                 typeof subject.uri === 'string' &&
-                !subject.uri.startsWith('http') &&
+                !isHttpSchemeUrl(subject.uri) &&
                 !subject.uri.startsWith('mock://');
               const cachedExpiresAt = lookupIdentityRemoteExpiry(identitiesAtStart, subject);
               const reusableRemote = resolveReusableRemoteUrl({
@@ -836,7 +836,7 @@ export function createStylingSlice(
           const persistPrimarySubjectRemote = (primaryUrl: string, primaryExpiresAt?: number) => {
             if (
               typeof primarySubject.uri !== 'string' ||
-              primarySubject.uri.startsWith('http') ||
+              isHttpSchemeUrl(primarySubject.uri) ||
               !isJobActive()
             ) {
               return;

@@ -1,4 +1,5 @@
 import type { DataMode } from '@/config/env';
+import { isHttpSchemeUrl, isPublicHttpsMediaUrl } from './remote-media-expiry';
 import type { IdentityShots, ShotSlotId, StreamerIdentity } from './types';
 
 export type AccountStorageScope = `user_${string}`;
@@ -400,13 +401,13 @@ function normalizePersistedUri(
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
+  if (isHttpSchemeUrl(trimmed) && !isPublicHttpsMediaUrl(trimmed)) return undefined;
   return reanchorUri ? reanchorUri(trimmed) : trimmed;
 }
 
 function normalizePersistedRemoteUrl(raw: unknown): string | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  return trimmed.startsWith('http') ? trimmed : undefined;
+  if (typeof raw !== 'string' || !isPublicHttpsMediaUrl(raw)) return undefined;
+  return raw.trim();
 }
 
 function sanitizePersistedShots(
@@ -417,7 +418,23 @@ function sanitizePersistedShots(
   for (const slot of PERSISTED_SHOT_SLOTS) {
     const val = shots[slot];
     if (typeof val === 'string' && val.length > 0) {
-      out[slot] = reanchorUri ? reanchorUri(val) : val;
+      const trimmed = val.trim();
+      if (!trimmed) continue;
+      if (isHttpSchemeUrl(trimmed) && !isPublicHttpsMediaUrl(trimmed)) continue;
+      out[slot] = reanchorUri ? reanchorUri(trimmed) : trimmed;
+    }
+  }
+  return out;
+}
+
+function sanitizePersistedRemoteShots(
+  remoteShots: Partial<Record<ShotSlotId, string>>,
+): Partial<Record<ShotSlotId, string>> {
+  const out: Partial<Record<ShotSlotId, string>> = {};
+  for (const slot of PERSISTED_SHOT_SLOTS) {
+    const val = remoteShots[slot];
+    if (typeof val === 'string' && isPublicHttpsMediaUrl(val)) {
+      out[slot] = val.trim();
     }
   }
   return out;
@@ -572,17 +589,36 @@ export function parsePersistedIdentityPayloadRaw(
       const obj = entry as LegacyPersistedIdentityEntry;
       if (!obj.id || !obj.name) continue;
       const baseShots = sanitizePersistedShots(obj.shots ?? {}, reanchorUri);
-      const baseRemoteShots = sanitizePersistedShots(obj.remoteShots ?? {});
+      const baseRemoteShots = sanitizePersistedRemoteShots(obj.remoteShots ?? {});
       const shotMeta = sanitizePersistedShotMeta(obj.shotMeta);
       const migrated =
         obj.assetKind === 'module'
           ? migrateLegacyModuleEntry(obj.module, baseShots, baseRemoteShots, reanchorUri)
           : { shots: baseShots, remoteShots: baseRemoteShots, preferredPreview: undefined };
-      const shots = migrated.shots;
-      const remoteShots = migrated.remoteShots;
-      const remoteShotFileIds = sanitizePersistedShotFileIds(obj.remoteShotFileIds, remoteShots);
-      const remoteShotExpiresAt = sanitizePersistedShotExpiry(obj.remoteShotExpiresAt, remoteShots);
+      const shots = { ...migrated.shots };
+      const remoteShots = { ...migrated.remoteShots };
       const rawPreview = normalizePersistedUri(obj.previewAsset, reanchorUri);
+      const healedRemoteFront =
+        !shots.front &&
+        Boolean(rawPreview && isPublicHttpsMediaUrl(rawPreview)) &&
+        !remoteShots.front;
+      if (!shots.front && rawPreview && isPublicHttpsMediaUrl(rawPreview)) {
+        shots.front = rawPreview;
+        if (!remoteShots.front) {
+          remoteShots.front = rawPreview;
+        }
+      }
+      const persistedMetadataSlots = healedRemoteFront
+        ? { ...remoteShots, front: undefined }
+        : remoteShots;
+      const remoteShotFileIds = sanitizePersistedShotFileIds(
+        obj.remoteShotFileIds,
+        persistedMetadataSlots,
+      );
+      const remoteShotExpiresAt = sanitizePersistedShotExpiry(
+        obj.remoteShotExpiresAt,
+        persistedMetadataSlots,
+      );
       const previewAsset =
         obj.assetKind === 'module'
           ? (migrated.preferredPreview ??

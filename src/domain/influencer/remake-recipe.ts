@@ -18,7 +18,11 @@ import {
   classifyExtractUrl,
   type ExtractPresetCoverKey,
 } from './research-video';
-import { resolveReusableRemoteUrl } from './remote-media-expiry';
+import {
+  isHttpSchemeUrl,
+  isPublicHttpsMediaUrl,
+  resolveReusableRemoteUrl,
+} from './remote-media-expiry';
 import type {
   ExtractSourceKind,
   IdentityShots,
@@ -610,15 +614,15 @@ export function buildMotionReferencePlan(params: {
   if (params.identity.sourceType === 'generated') {
     const preview = params.identity.previewAsset;
     if (typeof preview === 'string' && preview) {
-      if (preview.startsWith('http')) {
+      if (isPublicHttpsMediaUrl(preview)) {
         pushIfRoom({
           kind: 'identity',
           roleLabel: '主出镜形象',
           slot: 'front',
-          remoteUrl: preview,
+          remoteUrl: preview.trim(),
           fileName: `${params.identity.id}-generated`,
         });
-      } else if (!preview.startsWith('mock://')) {
+      } else if (!isHttpSchemeUrl(preview) && !preview.startsWith('mock://')) {
         pushIfRoom({
           kind: 'identity',
           roleLabel: '主出镜形象',
@@ -643,20 +647,23 @@ export function buildMotionReferencePlan(params: {
     const cachedExpiresAt = params.identity.remoteShotExpiresAt?.[slot];
     const rawShot = params.identity.shots[slot];
     const rawRemote =
-      cachedRemote && cachedRemote.startsWith('http')
-        ? cachedRemote
-        : typeof rawShot === 'string' && rawShot.startsWith('http')
-          ? rawShot
+      typeof cachedRemote === 'string' && isPublicHttpsMediaUrl(cachedRemote)
+        ? cachedRemote.trim()
+        : typeof rawShot === 'string' && isPublicHttpsMediaUrl(rawShot)
+          ? rawShot.trim()
           : undefined;
     const localUri =
       typeof rawShot === 'string' &&
-      !rawShot.startsWith('http') &&
+      !isHttpSchemeUrl(rawShot) &&
       !rawShot.startsWith('mock://')
         ? rawShot
         : undefined;
+    const cachedMatchesRawRemote = Boolean(
+      cachedRemote && rawRemote && cachedRemote.trim() === rawRemote,
+    );
     const remoteUrl = resolveReusableRemoteUrl({
       remoteUrl: rawRemote,
-      expiresAt: cachedRemote && cachedRemote === rawRemote ? cachedExpiresAt : undefined,
+      expiresAt: cachedMatchesRawRemote ? cachedExpiresAt : undefined,
       hasLocalFallback: Boolean(localUri),
       nowMs: params.nowMs,
     });
@@ -669,7 +676,7 @@ export function buildMotionReferencePlan(params: {
       ...(!isPrimary ? { detail: IDENTITY_SHOT_DETAIL_LABELS[slot] } : {}),
       slot,
       remoteUrl,
-      ...(remoteUrl && cachedRemote === rawRemote && cachedExpiresAt !== undefined
+      ...(remoteUrl && cachedMatchesRawRemote && cachedExpiresAt !== undefined
         ? { remoteUrlExpiresAt: cachedExpiresAt }
         : {}),
       localUri,
@@ -681,15 +688,15 @@ export function buildMotionReferencePlan(params: {
 
   if (plan.length === 0 && typeof params.identity.previewAsset === 'string') {
     const preview = params.identity.previewAsset;
-    if (preview.startsWith('http')) {
+    if (isPublicHttpsMediaUrl(preview)) {
       pushIfRoom({
         kind: 'identity',
         roleLabel: '主出镜形象',
         slot: 'front',
-        remoteUrl: preview,
+        remoteUrl: preview.trim(),
         fileName: `${params.identity.id}-front`,
       });
-    } else if (!preview.startsWith('mock://')) {
+    } else if (!isHttpSchemeUrl(preview) && !preview.startsWith('mock://')) {
       pushIfRoom({
         kind: 'identity',
         roleLabel: '主出镜形象',
@@ -717,19 +724,19 @@ export function buildMotionReferencePlan(params: {
       continue;
     }
     const rawRemote =
-      styleRef.remoteUrl && styleRef.remoteUrl.startsWith('http')
-        ? styleRef.remoteUrl
-        : styleRef.localUri && styleRef.localUri.startsWith('http')
-          ? styleRef.localUri
+      typeof styleRef.remoteUrl === 'string' && isPublicHttpsMediaUrl(styleRef.remoteUrl)
+        ? styleRef.remoteUrl.trim()
+        : typeof styleRef.localUri === 'string' && isPublicHttpsMediaUrl(styleRef.localUri)
+          ? styleRef.localUri.trim()
           : undefined;
     const localUri =
       styleRef.localUri &&
-      !styleRef.localUri.startsWith('http') &&
+      !isHttpSchemeUrl(styleRef.localUri) &&
       !styleRef.localUri.startsWith('mock://')
         ? styleRef.localUri
         : undefined;
     const remoteExpiresAt =
-      styleRef.remoteUrl && styleRef.remoteUrl === rawRemote
+      styleRef.remoteUrl && rawRemote && styleRef.remoteUrl.trim() === rawRemote
         ? styleRef.remoteUrlExpiresAt
         : undefined;
     const remoteUrl = resolveReusableRemoteUrl({
@@ -760,15 +767,15 @@ export function buildMotionReferencePlan(params: {
 
   for (const custom of params.customRefs ?? []) {
     const rawRemote =
-      custom.remoteUrl && custom.remoteUrl.startsWith('http')
-        ? custom.remoteUrl
-        : custom.uri.startsWith('http')
-          ? custom.uri
+      typeof custom.remoteUrl === 'string' && isPublicHttpsMediaUrl(custom.remoteUrl)
+        ? custom.remoteUrl.trim()
+        : isPublicHttpsMediaUrl(custom.uri)
+          ? custom.uri.trim()
           : undefined;
     const localUri =
-      !custom.uri.startsWith('http') && !custom.uri.startsWith('mock://') ? custom.uri : undefined;
+      !isHttpSchemeUrl(custom.uri) && !custom.uri.startsWith('mock://') ? custom.uri : undefined;
     const remoteExpiresAt =
-      custom.remoteUrl && custom.remoteUrl === rawRemote
+      custom.remoteUrl && rawRemote && custom.remoteUrl.trim() === rawRemote
         ? custom.remoteUrlExpiresAt
         : undefined;
     const remoteUrl = resolveReusableRemoteUrl({
@@ -931,13 +938,13 @@ export function computeRemainingRemakeCustomImageSlots(params: {
         continue;
       }
       const remoteUrl =
-        ref.remoteUrl && ref.remoteUrl.startsWith('http')
-          ? ref.remoteUrl
-          : ref.localUri && ref.localUri.startsWith('http')
-            ? ref.localUri
+        typeof ref.remoteUrl === 'string' && isPublicHttpsMediaUrl(ref.remoteUrl)
+          ? ref.remoteUrl.trim()
+          : typeof ref.localUri === 'string' && isPublicHttpsMediaUrl(ref.localUri)
+            ? ref.localUri.trim()
             : undefined;
       const localUri =
-        !remoteUrl && ref.localUri && !ref.localUri.startsWith('mock://')
+        !remoteUrl && ref.localUri && !isHttpSchemeUrl(ref.localUri) && !ref.localUri.startsWith('mock://')
           ? ref.localUri
           : undefined;
       if (remoteUrl) {
@@ -978,13 +985,15 @@ export function countOmittedCustomRefImages(params: {
   let omitted = 0;
   for (const custom of params.customRefs ?? []) {
     const remoteUrl =
-      custom.remoteUrl && custom.remoteUrl.startsWith('http')
-        ? custom.remoteUrl
-        : custom.uri.startsWith('http')
-          ? custom.uri
+      typeof custom.remoteUrl === 'string' && isPublicHttpsMediaUrl(custom.remoteUrl)
+        ? custom.remoteUrl.trim()
+        : isPublicHttpsMediaUrl(custom.uri)
+          ? custom.uri.trim()
           : undefined;
     const localUri =
-      !remoteUrl && custom.uri && !custom.uri.startsWith('mock://') ? custom.uri : undefined;
+      !remoteUrl && custom.uri && !isHttpSchemeUrl(custom.uri) && !custom.uri.startsWith('mock://')
+        ? custom.uri
+        : undefined;
     if (remoteUrl) {
       if (includedRemote.has(remoteUrl) || seenMissingRemote.has(remoteUrl)) continue;
       seenMissingRemote.add(remoteUrl);

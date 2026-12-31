@@ -28,6 +28,105 @@ const FILE_ID_FALLBACK_SEGMENT_RE =
 const FILE_DOWNLOAD_PATH_RE = /\/api\/v1\/files\/download\/(file_[0-9a-zA-Z_-]{8,56})(?:\/|$)/;
 const PERMANENT_REFERENCE_ERROR_RE =
   /exceeds|too large|must be JPEG|could not be decoded|dimensions|pixels|cannot use reference templates|requires portrait/i;
+const IPV4_HOST_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const IPV6_LINK_LOCAL_RE = /^fe[89ab][0-9a-f]?:/;
+const IPV6_HEX_PAIR_RE = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
+
+function isUnsafeIpv4Octets(a: number, b: number, c: number, d: number): boolean {
+  if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+  if (a < 0 || b < 0 || c < 0 || d < 0) return true;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+export function isHttpSchemeUrl(rawUrl: unknown): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  return /^https?:\/\//i.test(rawUrl.trim());
+}
+
+/**
+ * Accepts only credential-free HTTPS URLs targeting public hosts (rejecting
+ * plain HTTP, loopback, RFC1918/CGNAT/link-local/multicast IPs, `.local`/`.internal`,
+ * and single-label intranet hostnames) using linear-time checks safe for Hermes.
+ */
+export function isPublicHttpsMediaUrl(rawUrl: unknown): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    !parsed.hostname
+  ) {
+    return false;
+  }
+
+  const host = parsed.hostname.trim().replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return false;
+  }
+
+  const ipv4Match = IPV4_HOST_RE.exec(host);
+  if (ipv4Match) {
+    return !isUnsafeIpv4Octets(
+      Number(ipv4Match[1]),
+      Number(ipv4Match[2]),
+      Number(ipv4Match[3]),
+      Number(ipv4Match[4]),
+    );
+  }
+
+  if (host.includes(':')) {
+    if (host === '::' || host === '::1') return false;
+    if (host.startsWith('::ffff:')) {
+      const mapped = host.slice('::ffff:'.length);
+      const dotted = IPV4_HOST_RE.exec(mapped);
+      if (dotted) {
+        return !isUnsafeIpv4Octets(
+          Number(dotted[1]),
+          Number(dotted[2]),
+          Number(dotted[3]),
+          Number(dotted[4]),
+        );
+      }
+      const hexParts = IPV6_HEX_PAIR_RE.exec(mapped);
+      if (!hexParts) return false;
+      const hi = parseInt(hexParts[1], 16);
+      const lo = parseInt(hexParts[2], 16);
+      return !isUnsafeIpv4Octets((hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff);
+    }
+    if (
+      IPV6_LINK_LOCAL_RE.test(host) ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('ff')
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  return host.includes('.');
+}
 
 /**
  * Identifies temporary gateway-managed uploads (72h TTL) rather than durable
@@ -139,7 +238,7 @@ export function resolveReusableRemoteUrl(params: {
 }): string | undefined {
   if (typeof params.remoteUrl !== 'string') return undefined;
   const trimmed = params.remoteUrl.trim();
-  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+  if (!isPublicHttpsMediaUrl(trimmed)) {
     return undefined;
   }
 
