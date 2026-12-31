@@ -463,7 +463,11 @@ export interface WorkbenchState {
   setActiveStyleAsDefault: (dim: StyleDimensionId) => void;
   clearStyleDefault: (dim: StyleDimensionId) => void;
   applyStyleDirectImage: (dim: StyleDimensionId, input: StyleReferenceInput) => void;
-  startStyleElementExtract: (dim: StyleDimensionId, input: StyleReferenceInput) => Promise<boolean>;
+  startStyleElementExtract: (
+    dim: StyleDimensionId,
+    input: StyleReferenceInput,
+    opts?: SubmitNavigationOptions,
+  ) => Promise<boolean>;
   setStyleExtractViewMode: (dim: StyleDimensionId, viewMode: 'extracted' | 'original') => void;
   commitStyleExtractMode: (dim: StyleDimensionId, viewMode: 'extracted' | 'original') => void;
   submitRemakeGeneration: (opts?: SubmitRemakeOptions) => Promise<boolean>;

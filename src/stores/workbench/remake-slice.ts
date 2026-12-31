@@ -4,6 +4,7 @@ import { getApiBaseUrl, getAppEdition, getPublicAssetMarket, type DataMode } fro
 import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import { tActive } from '@/i18n/translate';
 import { isSessionExpiredError, requiresLoginForAction } from '@/domain/influencer/auth-gate';
+import { shouldSkipEagerPreuploadForLowBalance } from '@/domain/influencer/balance-gate';
 import { summarizeDiagnosticError } from '@/domain/influencer/error-observability';
 import { isLiveAccountScope, type IdentityStorageScope } from '@/domain/influencer/identity-scope';
 import { normalizeGatewayTask, prependTaskToWorks, resolvePreferredVideoResolution } from '@/domain/influencer/live-adapters';
@@ -16,7 +17,7 @@ import { checkLocalUriExists } from '@/services/storage/local-file-exists';
 import { DEFAULT_UPLOAD_CONCURRENCY, runWithConcurrencyLimit } from '@/domain/influencer/network-resilience';
 import { CREDITS_PER_USD, RAW_QUOTA_PER_USD, normalizeBillableVideoDurationSec, quoteRemakeVideoCredits, quoteRemakeVideoTierCredits } from '@/domain/influencer/pricing';
 import { PUBLIC_STYLE_USAGE, PublicStyleCatalogError, publicStyleReferenceKey } from '@/domain/influencer/public-style-assets';
-import { isVideoQualityTierAvailable, isVideoResolutionAvailable } from '@/domain/influencer/remake-quality';
+import { buildRemakeQualityTierOptions, isVideoQualityTierAvailable, isVideoResolutionAvailable } from '@/domain/influencer/remake-quality';
 import { STYLE_DIMENSION_ORDER, syncStyleSelectionOrder, updateStyleSelectionOrder } from '@/domain/influencer/remake-style-dock';
 import { CUSTOM_STYLE_OVERRIDE_ID, DEFAULT_STYLE_OVERRIDES, FOLLOW_STYLE_OVERRIDE_ID, REMAKE_CUSTOM_MAX_IMAGES, REMAKE_CUSTOM_PROMPT_MAX_LENGTH, applyStyleCustomImage, applyStyleOverrideState, buildMotionImageTags, buildMotionReferencePlan, compileRemakePrompt, countOmittedCustomRefImages, motionCatalogRequests, motionPromptReferences, prepareRemakeStyleReferences, removeStyleCustomImageState, resolveActiveRemakeIdentity, resolveNextSelectedIdentityId, resolveRemakeMotionMode, type MotionImageRefPlanItem } from '@/domain/influencer/remake-recipe';
 import { RESEARCH_PLATFORM_META, applySelectedExtractedVariant, buildSafeVideoUploadFileName, classifyExtractUrl, formatResearchGatewayError, isResearchMediaExpired, normalizeGatewayResearchVideo, validateExtractedVideoForRemake } from '@/domain/influencer/research-video';
@@ -67,6 +68,7 @@ import {
   uploadLocalOrAssetImageToGateway,
   isRefVideoReadyWithoutUpload,
   resolveAndUploadRefVideoToGateway,
+  ensureSufficientBalanceBeforeSubmit,
 } from './runtime';
 
 export function createRemakeSlice(
@@ -863,6 +865,34 @@ export function createRemakeSlice(
     const scope = getCurrentStorageScope();
     if (!isLiveAccountScope(scope)) return;
     const state = get();
+    const qualityOptions = buildRemakeQualityTierOptions({
+      durationSec: state.refVideo?.durationSec,
+      dataMode: 'live',
+      pricingConfig: state.pricingConfig,
+      videoQualityTierPricesUsd: state.videoQualityTierPricesUsd,
+      videoResolutionPricesUsd: state.videoResolutionPricesUsd,
+      capabilities: state.gatewayCapabilities,
+    });
+    const availableOptions = qualityOptions.filter((option) => option.available);
+    if (
+      availableOptions.length > 0 &&
+      availableOptions.every((option) => option.exactCredits !== null && option.exactCredits > 0)
+    ) {
+      const minRequiredCredits = Math.min(
+        ...availableOptions.map((option) => option.exactCredits!),
+      );
+      if (
+        shouldSkipEagerPreuploadForLowBalance({
+          dataMode: auth.dataMode,
+          balanceSynced: auth.balanceSynced,
+          availableCredits: auth.credits,
+          hasExplicitQuote: state.pricingConfig.isLiveSynced,
+          minRequiredCredits,
+        })
+      ) {
+        return;
+      }
+    }
     if (state.refVideo) {
       get().preuploadRefVideo(state.refVideo);
     }
@@ -1238,7 +1268,7 @@ export function createRemakeSlice(
     }
   },
 
-  async startStyleElementExtract(dim, input) {
+  async startStyleElementExtract(dim, input, opts) {
     const auth = useAuthStore.getState();
     if (requiresLoginForAction(auth)) {
       auth.openLoginGate('generate');
@@ -1246,6 +1276,10 @@ export function createRemakeSlice(
     }
 
     const state = get();
+    if (auth.dataMode === 'live' && !auth.token) {
+      auth.openLoginGate('generate');
+      return false;
+    }
     if (auth.dataMode === 'live' && state.gatewayCapabilities.styleExtractAvailable === false) {
       useToastStore.getState().show(tActive('store.wb.extractUnavailable'), 'error');
       return false;
@@ -1256,16 +1290,30 @@ export function createRemakeSlice(
       state.pricingConfig.groupRatio,
       state.gatewayCapabilities.styleExtract?.creditsPerExtract,
     );
-    if (auth.credits < cost) {
-      auth.openPaywall(Math.max(1, Math.ceil(cost)), async () => {
-        await get().startStyleElementExtract(dim, input);
-      });
+    const hasExplicitQuote =
+      auth.dataMode === 'mock' ||
+      state.pricingConfig.isLiveSynced ||
+      (typeof state.gatewayCapabilities.styleExtract?.creditsPerExtract === 'number' &&
+        state.gatewayCapabilities.styleExtract.creditsPerExtract > 0) ||
+      (typeof state.gatewayCapabilities.styleExtract?.unitPriceUsd === 'number' &&
+        state.gatewayCapabilities.styleExtract.unitPriceUsd > 0);
+    const balanceGate = await ensureSufficientBalanceBeforeSubmit({
+      quotedCredits: cost,
+      hasExplicitQuote,
+      paywallCredits: cost,
+      onResume: async () => {
+        const ok = await get().startStyleElementExtract(dim, input, opts);
+        if (ok) opts?.onRetrySubmitted?.();
+      },
+    });
+    if (!balanceGate.ok) {
       return false;
     }
 
-    const activeToken = auth.token;
-    if (auth.dataMode === 'live' && !activeToken) {
-      auth.openLoginGate('generate');
+    const latestAuth = useAuthStore.getState();
+    const activeToken = latestAuth.token;
+    if (latestAuth.dataMode === 'live' && !activeToken) {
+      latestAuth.openLoginGate('generate');
       return false;
     }
 
@@ -1345,7 +1393,7 @@ export function createRemakeSlice(
       });
     };
 
-    if (auth.dataMode === 'mock') {
+    if (latestAuth.dataMode === 'mock') {
       const stages: [number, number][] = [
         [650, 34],
         [650, 68],
@@ -1982,18 +2030,42 @@ export function createRemakeSlice(
       return false;
     }
 
-    if (auth.dataMode === 'mock') {
-      if (auth.credits < needed) {
-        auth.openPaywall(needed, async () => {
-          const ok = await get().submitRemakeGeneration(opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
+    if (auth.dataMode === 'live') {
+      if (state.refVideo.uri.startsWith('mock://')) {
+        useToastStore.getState().show(tActive('store.wb.livePickRefVideo'), 'error');
         return false;
       }
+      if (!refPlan.some((item) => item.kind === 'identity' && (item.localUri || item.remoteUrl))) {
+        useToastStore.getState().show(tActive('store.wb.createIdentityFirst'), 'error');
+        return false;
+      }
+    }
 
+    const hasExplicitQuote =
+      auth.dataMode === 'mock' || (state.pricingConfig.isLiveSynced && quote !== null);
+    const quotedExact =
+      auth.dataMode === 'mock' ? (quote?.credits ?? 21) : (quote?.credits ?? null);
+    const paywallDisplay =
+      auth.dataMode === 'mock' ? (quote?.displayCredits ?? 21) : (quote?.displayCredits ?? null);
+    const balanceGate = await ensureSufficientBalanceBeforeSubmit({
+      quotedCredits: quotedExact,
+      hasExplicitQuote,
+      paywallCredits: paywallDisplay,
+      onResume: async () => {
+        const ok = await get().submitRemakeGeneration(opts);
+        if (ok) opts?.onRetrySubmitted?.();
+      },
+    });
+    if (!balanceGate.ok) {
+      return false;
+    }
+
+    const latestAuth = useAuthStore.getState();
+
+    if (latestAuth.dataMode === 'mock') {
       useAuthStore.setState({
-        rawQuota: Math.max(0, auth.rawQuota - needed * 50_000),
-        credits: Math.max(0, Math.round((auth.credits - needed) * 100) / 100),
+        rawQuota: Math.max(0, latestAuth.rawQuota - needed * 50_000),
+        credits: Math.max(0, Math.round((latestAuth.credits - needed) * 100) / 100),
       });
 
       const sceneAsset =
@@ -2095,20 +2167,10 @@ export function createRemakeSlice(
     }
 
     // Live Gateway Mode
-    const activeToken = auth.token;
+    const activeToken = latestAuth.token;
     const startScope = getCurrentStorageScope();
     if (!activeToken) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-
-    if (state.refVideo.uri.startsWith('mock://')) {
-      useToastStore.getState().show(tActive('store.wb.livePickRefVideo'), 'error');
-      return false;
-    }
-
-    if (!refPlan.some((item) => item.kind === 'identity' && (item.localUri || item.remoteUrl))) {
-      useToastStore.getState().show(tActive('store.wb.createIdentityFirst'), 'error');
+      latestAuth.openLoginGate('generate');
       return false;
     }
 

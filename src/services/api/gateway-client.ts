@@ -607,8 +607,13 @@ export const gatewayApi = {
     });
   },
 
-  fetchSelf(token: string) {
-    return requestJson<SelfUserInfo>('/api/user/self', token);
+  fetchSelf(token: string, opts?: { timeoutMs?: number }) {
+    return requestJson<SelfUserInfo>(
+      '/api/user/self',
+      token,
+      {},
+      opts?.timeoutMs ? { timeoutMs: opts.timeoutMs } : undefined,
+    );
   },
 
   updateProfileDisplayName(token: string, displayName: string) {
@@ -907,14 +912,24 @@ export const gatewayApi = {
     );
   },
 
-  fetchBillingCatalog(token: string, options?: { signal?: AbortSignal }) {
-    return requestJson<AppBillingCatalog>('/api/influencer/v1/billing/catalog', token, {
-      signal: options?.signal,
-    });
+  fetchBillingCatalog(token: string, options?: { signal?: AbortSignal; timeoutMs?: number }) {
+    return requestJson<AppBillingCatalog>(
+      '/api/influencer/v1/billing/catalog',
+      token,
+      {
+        signal: options?.signal,
+      },
+      options?.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
+    );
   },
 
-  fetchBillingMe(token: string) {
-    return requestJson<AppBillingMe>('/api/influencer/v1/billing/me', token);
+  fetchBillingMe(token: string, opts?: { timeoutMs?: number }) {
+    return requestJson<AppBillingMe>(
+      '/api/influencer/v1/billing/me',
+      token,
+      {},
+      opts?.timeoutMs ? { timeoutMs: opts.timeoutMs } : undefined,
+    );
   },
 
   verifyAppleTransaction(token: string, signedTransactionInfo: string) {

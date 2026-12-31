@@ -1,8 +1,9 @@
 import { getMediaBaseUrl, getPublicAssetMarket } from '@/config/env';
 import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import { tActive } from '@/i18n/translate';
-import { canUseFreeOnboardingSingleView, shouldShowDailyFreeStylingBadge } from '@/domain/influencer/app-billing';
+import { canUseFreeOnboardingSingleView, shouldShowDailyFreeStylingBadge, type AppBillingMe } from '@/domain/influencer/app-billing';
 import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
+import { hasLiveImageModelQuote, isStylingCoveredByFreeBenefit } from '@/domain/influencer/balance-gate';
 import { summarizeDiagnosticError } from '@/domain/influencer/error-observability';
 import { filterIdentitiesForScope, isLiveAccountScope } from '@/domain/influencer/identity-scope';
 import { buildAlbumImportedIdentity, validateAlbumIdentityCandidates } from '@/domain/influencer/identity-import';
@@ -47,6 +48,7 @@ import {
   lookupIdentityRemoteExpiry,
   areStylingUploadsReadyInCache,
   doesOptimisticJobScopeMatch,
+  ensureSufficientBalanceBeforeSubmit,
 } from './runtime';
 
 export function createStylingSlice(
@@ -427,6 +429,17 @@ export function createStylingSlice(
       return false;
     }
 
+    if (auth.dataMode === 'live') {
+      if (!auth.token) {
+        auth.openLoginGate('generate');
+        return false;
+      }
+      if (get().gatewayCapabilities.creationEnabled === false) {
+        useToastStore.getState().show(tActive('store.wb.creationDisabled'), 'error');
+        return false;
+      }
+    }
+
     const rawTitle = (input.title || '').trim();
     const historyTitle = isStudioSheet
       ? rawTitle &&
@@ -440,10 +453,43 @@ export function createStylingSlice(
         : defaultSheetTitle
       : rawTitle || tActive('store.wb.newLookFallback');
 
+    const hasExplicitQuote =
+      auth.dataMode === 'mock' ||
+      hasLiveImageModelQuote({
+        modelId: tierSpec.modelId,
+        modelVersion: tierSpec.modelVersion,
+        resolution: tierSpec.resolution,
+        pricingConfig: pricing,
+        imageModelPricesUsd: get().imageModelPricesUsd,
+        imageModelVersionPricesUsd: get().imageModelVersionPricesUsd,
+      });
+    const isCoveredByFreeBenefit = (billingMe: AppBillingMe | null) =>
+      isStylingCoveredByFreeBenefit(billingMe, {
+        outputViewMode: effectiveOutputViewMode,
+        isOnboardingGuide: Boolean(input.autoSaveAsDefaultIdentity),
+        modelId: tierSpec.modelId,
+        resolution: tierSpec.resolution,
+      });
+
+    const balanceGate = await ensureSufficientBalanceBeforeSubmit({
+      quotedCredits: quoted,
+      hasExplicitQuote,
+      paywallCredits: quoted,
+      isCoveredByFreeBenefit,
+      onResume: async () => {
+        const ok = await get().generateStylingPreview(input, opts);
+        if (ok) opts?.onRetrySubmitted?.();
+      },
+    });
+    if (!balanceGate.ok) {
+      return false;
+    }
+
+    const latestAuth = useAuthStore.getState();
     const useFreeOnboardingSingleView = Boolean(
       input.autoSaveAsDefaultIdentity &&
         effectiveOutputViewMode === 'single' &&
-        canUseFreeOnboardingSingleView(auth.billingMe, {
+        canUseFreeOnboardingSingleView(latestAuth.billingMe, {
           outputViewMode: effectiveOutputViewMode,
           isOnboardingGuide: true,
           modelId: tierSpec.modelId,
@@ -451,15 +497,15 @@ export function createStylingSlice(
         }),
     );
 
-    if (auth.dataMode === 'mock') {
-      const dailyFree = shouldShowDailyFreeStylingBadge(auth.billingMe, {
+    if (latestAuth.dataMode === 'mock') {
+      const dailyFree = shouldShowDailyFreeStylingBadge(latestAuth.billingMe, {
         modelId: tierSpec.modelId,
         resolution: tierSpec.resolution,
       });
-      if (useFreeOnboardingSingleView && auth.billingMe) {
+      if (useFreeOnboardingSingleView && latestAuth.billingMe) {
         useAuthStore.setState({
           billingMe: {
-            ...auth.billingMe,
+            ...latestAuth.billingMe,
             onboarding: {
               free_multiview_2k_available: false,
               free_single_view_1k_available: false,
@@ -467,31 +513,26 @@ export function createStylingSlice(
             },
           },
         });
-      } else if (dailyFree.free && auth.billingMe) {
-        const nextUsed = auth.billingMe.benefits.daily_styling_1k_used + 1;
-        const nextRemaining = Math.max(0, auth.billingMe.benefits.daily_styling_1k_limit - nextUsed);
+      } else if (dailyFree.free && latestAuth.billingMe) {
+        const nextUsed = latestAuth.billingMe.benefits.daily_styling_1k_used + 1;
+        const nextRemaining = Math.max(
+          0,
+          latestAuth.billingMe.benefits.daily_styling_1k_limit - nextUsed,
+        );
         useAuthStore.setState({
           billingMe: {
-            ...auth.billingMe,
+            ...latestAuth.billingMe,
             benefits: {
-              ...auth.billingMe.benefits,
+              ...latestAuth.billingMe.benefits,
               daily_styling_1k_used: nextUsed,
               daily_styling_1k_remaining: nextRemaining,
             },
           },
         });
       } else {
-        if (auth.credits < quoted) {
-          auth.openPaywall(quoted, async () => {
-            const ok = await get().generateStylingPreview(input, opts);
-            if (ok) opts?.onRetrySubmitted?.();
-          });
-          return false;
-        }
-
         useAuthStore.setState({
-          rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
-          credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
+          rawQuota: Math.max(0, latestAuth.rawQuota - quoted * 50_000),
+          credits: Math.max(0, Math.round((latestAuth.credits - quoted) * 100) / 100),
         });
       }
 
@@ -653,14 +694,9 @@ export function createStylingSlice(
       return true;
     }
 
-    const activeToken = auth.token;
+    const activeToken = latestAuth.token;
     if (!activeToken) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-
-    if (get().gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show(tActive('store.wb.creationDisabled'), 'error');
+      latestAuth.openLoginGate('generate');
       return false;
     }
 

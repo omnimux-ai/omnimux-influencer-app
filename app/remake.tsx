@@ -2379,7 +2379,9 @@ export default function RemakeModalScreen() {
         creditsCost={styleFeatureCredits}
         onClose={() => setStyleSheetOpen(false)}
         onApplyDirect={(dim, input) => useWorkbenchStore.getState().applyStyleDirectImage(dim, input)}
-        onStartExtract={(dim, input) => useWorkbenchStore.getState().startStyleElementExtract(dim, input)}
+        onStartExtract={(dim, input, opts) =>
+          useWorkbenchStore.getState().startStyleElementExtract(dim, input, opts)
+        }
         onCommitMode={(dim, mode) => useWorkbenchStore.getState().commitStyleExtractMode(dim, mode)}
       />
 

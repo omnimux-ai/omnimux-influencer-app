@@ -1,5 +1,6 @@
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
+import { hasLiveImageModelQuote } from '@/domain/influencer/balance-gate';
 import {
   CN_CHARACTER_CLOUD_SLOTS,
   buildCnCharacterDesignPayload,
@@ -42,6 +43,7 @@ import {
   localImageUploadCache,
   makeHexToken,
   uploadLocalOrAssetImageToGateway,
+  ensureSufficientBalanceBeforeSubmit,
 } from './runtime';
 import type {
   CharacterDesignSlice,
@@ -120,22 +122,64 @@ export function createCharacterDesignSlice(
             pricingConfig: wbState.pricingConfig,
           });
 
-      if (auth.credits < quoted) {
-        auth.openPaywall(quoted, async () => {
-          const retried = await get().submitCharacterDesign(input);
+      if (auth.dataMode === 'live') {
+        if (!auth.token) {
+          auth.openLoginGate('generate');
+          return { ok: false, reason: 'login' };
+        }
+        const caps = get().gatewayCapabilities;
+        if (caps.creationEnabled === false || caps.characterAvailable === false) {
+          useToastStore.getState().show(tActive('charDesign.serviceUnavailable'), 'error');
+          return { ok: false, reason: 'unavailable' };
+        }
+        if (input.refPhoto && caps.referenceImageAvailable === false) {
+          useToastStore.getState().show(tActive('charDesign.refUnavailable'), 'error');
+          return { ok: false, reason: 'unavailable' };
+        }
+      }
+
+      const hasExplicitQuote =
+        auth.dataMode === 'mock'
+          ? true
+          : input.cnDomestic && cnModelSpec
+            ? hasLiveImageModelQuote({
+                modelId: cnModelSpec.modelId,
+                modelVersion: cnModelSpec.modelVersion,
+                resolution: cnModelSpec.resolution,
+                pricingConfig: wbState.pricingConfig,
+                imageModelPricesUsd: wbState.imageModelPricesUsd,
+                imageModelVersionPricesUsd: wbState.imageModelVersionPricesUsd,
+              })
+            : wbState.pricingConfig.isLiveSynced && wbState.pricingConfig.characterUnitPriceUsd > 0;
+
+      const balanceGate = await ensureSufficientBalanceBeforeSubmit({
+        quotedCredits: quoted,
+        hasExplicitQuote,
+        paywallCredits: quoted,
+        onResume: async () => {
+          const retried = await get().submitCharacterDesign(input, opts);
           if (retried.ok) {
             opts?.onRetrySubmitted?.();
           }
-        });
-        return { ok: false, reason: 'paywall' };
+        },
+      });
+      if (!balanceGate.ok) {
+        if (balanceGate.reason === 'login') {
+          return { ok: false, reason: 'login' };
+        }
+        if (balanceGate.reason === 'paywall') {
+          return { ok: false, reason: 'paywall' };
+        }
+        return { ok: false, reason: 'unavailable' };
       }
 
+      const latestAuth = useAuthStore.getState();
       const title = input.title.trim() || tActive('charDesign.title');
 
-      if (auth.dataMode === 'mock') {
+      if (latestAuth.dataMode === 'mock') {
         useAuthStore.setState({
-          rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
-          credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
+          rawQuota: Math.max(0, latestAuth.rawQuota - quoted * 50_000),
+          credits: Math.max(0, Math.round((latestAuth.credits - quoted) * 100) / 100),
         });
 
         const taskId = createIdempotentRequestId('char', makeHexToken());
@@ -207,20 +251,10 @@ export function createCharacterDesignSlice(
         return { ok: true, taskId };
       }
 
-      const activeToken = auth.token;
+      const activeToken = latestAuth.token;
       if (!activeToken) {
-        auth.openLoginGate('generate');
+        latestAuth.openLoginGate('generate');
         return { ok: false, reason: 'login' };
-      }
-
-      const caps = get().gatewayCapabilities;
-      if (caps.creationEnabled === false || caps.characterAvailable === false) {
-        useToastStore.getState().show(tActive('charDesign.serviceUnavailable'), 'error');
-        return { ok: false, reason: 'unavailable' };
-      }
-      if (input.refPhoto && caps.referenceImageAvailable === false) {
-        useToastStore.getState().show(tActive('charDesign.refUnavailable'), 'error');
-        return { ok: false, reason: 'unavailable' };
       }
 
       const startScope = getCurrentStorageScope();

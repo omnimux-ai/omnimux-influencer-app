@@ -2,7 +2,13 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getApiBaseUrl, getMediaBaseUrl } from '@/config/env';
 import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import { tActive } from '@/i18n/translate';
+import { type AppBillingMe } from '@/domain/influencer/app-billing';
 import { isSessionExpiredError, requiresLoginForAction } from '@/domain/influencer/auth-gate';
+import {
+  isImageUpscaleCoveredByFreeBenefit,
+  isMultiViewCoveredByFreeBenefit,
+  normalizePaywallRequiredCredits,
+} from '@/domain/influencer/balance-gate';
 import { isLiveAccountScope, type IdentityStorageScope } from '@/domain/influencer/identity-scope';
 import { areTaskListsEqual, hasActiveGatewayTasks, prependTaskToWorks } from '@/domain/influencer/live-adapters';
 import { isLocalImportedTask } from '@/domain/influencer/local-works';
@@ -11,7 +17,7 @@ import { isOwnedGatewayReferenceUrl } from '@/domain/influencer/media-save';
 import { isHttpSchemeUrl, isPublicHttpsMediaUrl, resolveReusableRemoteUrl } from '@/domain/influencer/remote-media-expiry';
 import { DEFAULT_UPLOAD_CONCURRENCY, addHiddenWorkId, runWithConcurrencyLimit } from '@/domain/influencer/network-resilience';
 import { TASKS_PAGE_SIZE, computeTaskPageHasMore } from '@/domain/influencer/pagination';
-import { quoteCharacterCredits } from '@/domain/influencer/pricing';
+import { RAW_QUOTA_PER_CREDIT, quoteCharacterCredits, rawQuotaToCredits } from '@/domain/influencer/pricing';
 import { createIdempotentRequestId } from '@/domain/influencer/request-id';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
@@ -26,6 +32,8 @@ import {
   isVideoTaskKind,
   resolveActiveImageUpscaleModel,
   resolveActiveVideoUpscaleModel,
+  quoteImageUpscaleCredits,
+  quoteVideoUpscaleCredits,
   validateUpscaleImageCandidate,
 } from '@/domain/influencer/upscale';
 import { WORKS_VIEWPORT_WIFI_VIDEO_CACHE_LIMIT } from '@/domain/influencer/works-video-prewarm';
@@ -63,6 +71,7 @@ import {
   makeHexToken,
   uploadUpscaleLocalImageToGateway,
   uploadLocalVideoToGateway,
+  ensureSufficientBalanceBeforeSubmit,
 } from './runtime';
 
 export function createWorksUpscaleSlice(
@@ -131,7 +140,64 @@ export function createWorksUpscaleSlice(
       return false;
     }
 
-    if (auth.dataMode === 'mock') {
+    if (auth.dataMode === 'live') {
+      if (!auth.token) {
+        auth.openLoginGate('generate');
+        return false;
+      }
+      if (state.gatewayCapabilities.creationEnabled === false) {
+        useToastStore.getState().show(tActive('store.wb.creationDisabled'), 'error');
+        return false;
+      }
+      if (state.gatewayCapabilities.videoUpscaleAvailable === false || !activeModel.available) {
+        useToastStore.getState().show(tActive('store.wb.upscaleVideoUnavailable'), 'error');
+        return false;
+      }
+      if (source.kind === 'local') {
+        if (source.uri.startsWith('mock://')) {
+          useToastStore.getState().show(tActive('store.wb.livePickRealVideo'), 'error');
+          return false;
+        }
+        if (
+          options.maxInputBytes > 0 &&
+          typeof source.bytes === 'number' &&
+          source.bytes > options.maxInputBytes
+        ) {
+          const mb = Math.max(1, Math.round(options.maxInputBytes / (1024 * 1024)));
+          useToastStore.getState().show(tActive('store.wb.videoTooLarge', { mb }), 'error');
+          return false;
+        }
+      }
+    }
+
+    const upscaleQuote = quoteVideoUpscaleCredits(activeModel, form, source);
+    const paywallCredits = upscaleQuote ? normalizePaywallRequiredCredits(upscaleQuote.credits) : 0;
+    const balanceGate = await ensureSufficientBalanceBeforeSubmit({
+      quotedCredits: upscaleQuote?.credits ?? null,
+      hasExplicitQuote: Boolean(upscaleQuote),
+      paywallCredits,
+      onResume: async () => {
+        const ok = await get().submitVideoUpscale(form, opts);
+        if (ok) opts?.onRetrySubmitted?.();
+      },
+    });
+    if (!balanceGate.ok) {
+      return false;
+    }
+
+    const latestAuth = useAuthStore.getState();
+
+    if (latestAuth.dataMode === 'mock') {
+      if (upscaleQuote && upscaleQuote.credits > 0) {
+        const nextRawQuota = Math.max(
+          0,
+          latestAuth.rawQuota - Math.round(upscaleQuote.credits * RAW_QUOTA_PER_CREDIT),
+        );
+        useAuthStore.setState({
+          rawQuota: nextRawQuota,
+          credits: rawQuotaToCredits(nextRawQuota),
+        });
+      }
       const taskId = createIdempotentRequestId('up', makeHexToken());
       const rawTitle = source.kind === 'task' ? source.title : source.fileName;
       const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || tActive('store.wb.upscaleVideoTitle');
@@ -200,35 +266,10 @@ export function createWorksUpscaleSlice(
       return true;
     }
 
-    const activeToken = auth.token;
+    const activeToken = latestAuth.token;
     if (!activeToken) {
-      auth.openLoginGate('generate');
+      latestAuth.openLoginGate('generate');
       return false;
-    }
-
-    if (state.gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show(tActive('store.wb.creationDisabled'), 'error');
-      return false;
-    }
-    if (state.gatewayCapabilities.videoUpscaleAvailable === false || !activeModel.available) {
-      useToastStore.getState().show(tActive('store.wb.upscaleVideoUnavailable'), 'error');
-      return false;
-    }
-
-    if (source.kind === 'local') {
-      if (source.uri.startsWith('mock://')) {
-        useToastStore.getState().show(tActive('store.wb.livePickRealVideo'), 'error');
-        return false;
-      }
-      if (
-        options.maxInputBytes > 0 &&
-        typeof source.bytes === 'number' &&
-        source.bytes > options.maxInputBytes
-      ) {
-        const mb = Math.max(1, Math.round(options.maxInputBytes / (1024 * 1024)));
-        useToastStore.getState().show(tActive('store.wb.videoTooLarge', { mb }), 'error');
-        return false;
-      }
     }
 
     const startScope = getCurrentStorageScope();
@@ -270,6 +311,7 @@ export function createWorksUpscaleSlice(
       title: cleanTitle,
       ...(source.cover !== undefined ? { imageUri: source.cover } : {}),
       ...(source.durationSec !== undefined ? { durationSec: source.durationSec } : {}),
+      ...(paywallCredits > 0 ? { credits: paywallCredits } : {}),
       initialPhase: isUploadsReady(startScope) ? 'creating' : 'uploading',
       input: { ...p },
       params,
@@ -282,7 +324,7 @@ export function createWorksUpscaleSlice(
         requestId,
         kind: 'video_upscale',
         scope: startScope,
-        quotedCredits: 0,
+        quotedCredits: paywallCredits,
         fallbackErrorMessage: tActive('store.wb.submitFailed'),
         isUploadsReady,
         execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
@@ -419,7 +461,97 @@ export function createWorksUpscaleSlice(
       return false;
     }
 
-    if (auth.dataMode === 'mock') {
+    if (auth.dataMode === 'live') {
+      if (!auth.token) {
+        auth.openLoginGate('generate');
+        return false;
+      }
+      if (state.gatewayCapabilities.creationEnabled === false) {
+        useToastStore.getState().show(tActive('store.wb.creationDisabled'), 'error');
+        return false;
+      }
+      if (state.gatewayCapabilities.imageUpscaleAvailable === false || !activeModel.available) {
+        useToastStore.getState().show(tActive('store.wb.upscaleImageUnavailable'), 'error');
+        return false;
+      }
+      if (source.kind === 'local') {
+        for (const item of source.items) {
+          if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
+            useToastStore.getState().show(tActive('store.wb.livePickRealImage'), 'error');
+            return false;
+          }
+          if (
+            !item.remoteUrl &&
+            !(typeof item.uri === 'string' && isPublicHttpsMediaUrl(item.uri)) &&
+            typeof item.uri !== 'string'
+          ) {
+            useToastStore.getState().show(tActive('store.wb.livePickImageFromAlbum'), 'error');
+            return false;
+          }
+          if (!item.remoteUrl && !(typeof item.uri === 'string' && isPublicHttpsMediaUrl(item.uri))) {
+            const preCheck = validateUpscaleImageCandidate(
+              {
+                fileNameOrUri: item.fileName || String(item.uri),
+                mimeType: item.mimeType,
+                bytes: item.bytes && item.bytes > 0 ? item.bytes : undefined,
+                width: item.width,
+                height: item.height,
+              },
+              activeModel,
+              getActiveLocaleSnapshot(),
+            );
+            if (!preCheck.ok) {
+              useToastStore.getState().show(preCheck.reason, 'error');
+              return false;
+            }
+          }
+        }
+      }
+    }
+
+    const imageCount = source.kind === 'task' ? 1 : source.items.length;
+    const upscaleQuote = quoteImageUpscaleCredits(activeModel, form, imageCount);
+    const paywallCredits = upscaleQuote ? normalizePaywallRequiredCredits(upscaleQuote.credits) : 0;
+    const isCoveredByFreeBenefit = (billingMe: AppBillingMe | null) =>
+      isImageUpscaleCoveredByFreeBenefit(billingMe, activeModel.id);
+    const balanceGate = await ensureSufficientBalanceBeforeSubmit({
+      quotedCredits: upscaleQuote?.credits ?? null,
+      hasExplicitQuote: Boolean(upscaleQuote),
+      paywallCredits,
+      isCoveredByFreeBenefit,
+      onResume: async () => {
+        const ok = await get().submitImageUpscale(form, opts);
+        if (ok) opts?.onRetrySubmitted?.();
+      },
+    });
+    if (!balanceGate.ok) {
+      return false;
+    }
+
+    const latestAuth = useAuthStore.getState();
+    const isFreeNow = isCoveredByFreeBenefit(latestAuth.billingMe);
+
+    if (latestAuth.dataMode === 'mock') {
+      if (isFreeNow && latestAuth.billingMe) {
+        useAuthStore.setState({
+          billingMe: {
+            ...latestAuth.billingMe,
+            benefits: {
+              ...latestAuth.billingMe.benefits,
+              image_upscale_daily_used: latestAuth.billingMe.benefits.image_upscale_daily_used + 1,
+            },
+          },
+        });
+      } else if (upscaleQuote && upscaleQuote.credits > 0) {
+        const nextRawQuota = Math.max(
+          0,
+          latestAuth.rawQuota - Math.round(upscaleQuote.credits * RAW_QUOTA_PER_CREDIT),
+        );
+        useAuthStore.setState({
+          rawQuota: nextRawQuota,
+          credits: rawQuotaToCredits(nextRawQuota),
+        });
+      }
       const taskId = createIdempotentRequestId('up', makeHexToken());
       const rawTitle =
         source.kind === 'task'
@@ -487,53 +619,10 @@ export function createWorksUpscaleSlice(
       return true;
     }
 
-    const activeToken = auth.token;
+    const activeToken = latestAuth.token;
     if (!activeToken) {
-      auth.openLoginGate('generate');
+      latestAuth.openLoginGate('generate');
       return false;
-    }
-
-    if (state.gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show(tActive('store.wb.creationDisabled'), 'error');
-      return false;
-    }
-    if (state.gatewayCapabilities.imageUpscaleAvailable === false || !activeModel.available) {
-      useToastStore.getState().show(tActive('store.wb.upscaleImageUnavailable'), 'error');
-      return false;
-    }
-
-    if (source.kind === 'local') {
-      for (const item of source.items) {
-        if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
-          useToastStore.getState().show(tActive('store.wb.livePickRealImage'), 'error');
-          return false;
-        }
-        if (
-          !item.remoteUrl &&
-          !(typeof item.uri === 'string' && isPublicHttpsMediaUrl(item.uri)) &&
-          typeof item.uri !== 'string'
-        ) {
-          useToastStore.getState().show(tActive('store.wb.livePickImageFromAlbum'), 'error');
-          return false;
-        }
-        if (!item.remoteUrl && !(typeof item.uri === 'string' && isPublicHttpsMediaUrl(item.uri))) {
-          const preCheck = validateUpscaleImageCandidate(
-            {
-              fileNameOrUri: item.fileName || String(item.uri),
-              mimeType: item.mimeType,
-              bytes: item.bytes && item.bytes > 0 ? item.bytes : undefined,
-              width: item.width,
-              height: item.height,
-            },
-            activeModel,
-            getActiveLocaleSnapshot(),
-          );
-          if (!preCheck.ok) {
-            useToastStore.getState().show(preCheck.reason, 'error');
-            return false;
-          }
-        }
-      }
     }
 
     const startScope = getCurrentStorageScope();
@@ -580,6 +669,7 @@ export function createWorksUpscaleSlice(
       kind: 'image_upscale',
       title: cleanTitle,
       imageUri: coverUri,
+      ...(paywallCredits > 0 && !isFreeNow ? { credits: paywallCredits } : {}),
       initialPhase: isUploadsReady(startScope) ? 'creating' : 'uploading',
       input: { ...p },
       params,
@@ -592,7 +682,7 @@ export function createWorksUpscaleSlice(
         requestId,
         kind: 'image_upscale',
         scope: startScope,
-        quotedCredits: 0,
+        quotedCredits: isFreeNow ? 0 : paywallCredits,
         fallbackErrorMessage: tActive('store.wb.submitFailed'),
         isUploadsReady,
         execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
@@ -710,25 +800,85 @@ export function createWorksUpscaleSlice(
       return { status: 'login_required', reason: 'generate' };
     }
 
-    const pricing = get().pricingConfig;
-    const lockCredits = Math.round(
-      quoteCharacterCredits(pricing.characterUnitPriceUsd, pricing.groupRatio)?.credits ??
-        LOCK_360_CREDITS_FALLBACK,
-    );
-
-    if (auth.dataMode === 'mock') {
-      if (auth.credits < lockCredits) {
+    if (auth.dataMode === 'live') {
+      if (!auth.token) {
         if (!opts?.deferGate) {
-          auth.openPaywall(lockCredits, async () => {
-            await get().generateMultiViewForTask(taskId);
+          auth.openLoginGate('generate');
+        }
+        return { status: 'login_required', reason: 'generate' };
+      }
+      if (get().gatewayCapabilities.creationEnabled === false) {
+        useToastStore.getState().show(tActive('store.wb.creationDisabled'), 'error');
+        return { status: 'failed' };
+      }
+    }
+
+    const pricing = get().pricingConfig;
+    const quote = quoteCharacterCredits(pricing.characterUnitPriceUsd, pricing.groupRatio);
+    const hasExplicitQuote =
+      auth.dataMode === 'mock' || (pricing.isLiveSynced && quote !== null);
+    const exactCredits =
+      auth.dataMode === 'mock'
+        ? (quote?.credits ?? LOCK_360_CREDITS_FALLBACK)
+        : (quote?.credits ?? null);
+    const lockCredits = Math.round(exactCredits ?? LOCK_360_CREDITS_FALLBACK);
+
+    const balanceGate = await ensureSufficientBalanceBeforeSubmit({
+      quotedCredits: exactCredits,
+      hasExplicitQuote,
+      paywallCredits: exactCredits !== null ? Math.round(exactCredits) : null,
+      isCoveredByFreeBenefit: isMultiViewCoveredByFreeBenefit,
+      deferGate: opts?.deferGate,
+      onResume: async () => {
+        await get().generateMultiViewForTask(taskId);
+      },
+    });
+    if (!balanceGate.ok) {
+      if (balanceGate.reason === 'login') {
+        return { status: 'login_required', reason: 'generate' };
+      }
+      if (balanceGate.reason === 'paywall') {
+        return { status: 'paywall_required', requiredCredits: balanceGate.requiredCredits };
+      }
+      return { status: 'failed' };
+    }
+
+    const latestAuth = useAuthStore.getState();
+    const isFreeNow = isMultiViewCoveredByFreeBenefit(latestAuth.billingMe);
+
+    if (latestAuth.dataMode === 'mock') {
+      if (isFreeNow && latestAuth.billingMe) {
+        if (latestAuth.billingMe.onboarding.free_multiview_2k_available) {
+          useAuthStore.setState({
+            billingMe: {
+              ...latestAuth.billingMe,
+              onboarding: {
+                ...latestAuth.billingMe.onboarding,
+                free_multiview_2k_available: false,
+                status: 'consumed',
+              },
+            },
+          });
+        } else {
+          useAuthStore.setState({
+            billingMe: {
+              ...latestAuth.billingMe,
+              benefits: {
+                ...latestAuth.billingMe.benefits,
+                quarterly_2k_multiview_remaining: Math.max(
+                  0,
+                  latestAuth.billingMe.benefits.quarterly_2k_multiview_remaining - 1,
+                ),
+              },
+            },
           });
         }
-        return { status: 'paywall_required', requiredCredits: lockCredits };
+      } else {
+        useAuthStore.setState({
+          credits: Math.max(0, latestAuth.credits - lockCredits),
+          rawQuota: Math.max(0, latestAuth.rawQuota - lockCredits * 50_000),
+        });
       }
-      useAuthStore.setState({
-        credits: auth.credits - lockCredits,
-        rawQuota: Math.max(0, auth.rawQuota - lockCredits * 50_000),
-      });
       set({
         works: get().works.map((w) =>
           w.task_id === taskId ? { ...w, multiview_status: 'running' } : w,
@@ -753,15 +903,11 @@ export function createWorksUpscaleSlice(
       return { status: 'submitted' };
     }
 
-    if (!auth.token) {
+    if (!latestAuth.token) {
       if (!opts?.deferGate) {
-        auth.openLoginGate('generate');
+        latestAuth.openLoginGate('generate');
       }
       return { status: 'login_required', reason: 'generate' };
-    }
-    if (get().gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show(tActive('store.wb.creationDisabled'), 'error');
-      return { status: 'failed' };
     }
 
     const startScope = getCurrentStorageScope();
@@ -786,7 +932,7 @@ export function createWorksUpscaleSlice(
         requestId,
         kind: 'multiview',
         scope: startScope,
-        quotedCredits: lockCredits,
+        quotedCredits: isFreeNow ? 0 : lockCredits,
         parentTaskId: taskId,
         fallbackErrorMessage: tActive('store.wb.generateFailed'),
         isUploadsReady: () => true,
@@ -821,7 +967,7 @@ export function createWorksUpscaleSlice(
           }
         },
       },
-      auth.token,
+      latestAuth.token,
     );
 
     return { status: 'submitted' };
