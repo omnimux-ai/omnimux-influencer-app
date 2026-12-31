@@ -1,13 +1,15 @@
 import Constants from 'expo-constants';
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { AlertCircle, ChevronRight, Gem } from 'lucide-react-native';
+import { AlertCircle, ChevronRight, Copy, Gem, Pencil } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AdminPublishTemplateSheet } from '@/components/me/AdminPublishTemplateSheet';
+import { DisplayNameEditSheet } from '@/components/me/DisplayNameEditSheet';
 import {
   LanguagePickerSheet,
   ThemeAccentPickerSheet,
@@ -19,6 +21,13 @@ import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { getAppEdition, getDataDeletionUrl, getEditionCapabilities, type DataMode } from '@/config/env';
 import {
+  isGenericAppleFallbackName,
+  isGenericGoogleFallbackName,
+  resolveAccountDisplayName,
+  resolveAccountSubtitle,
+  resolveCopyableAccountId,
+} from '@/domain/influencer/account-profile';
+import {
   countActiveAdminPublishJobs,
   shouldShowAdminPublishEntry,
 } from '@/domain/influencer/admin-template-publish';
@@ -28,6 +37,7 @@ import { isGenericWeChatFallbackName } from '@/domain/influencer/auth-gate';
 import { localizeIdentityName } from '@/domain/influencer/mock-catalog-en';
 import { getThemeAccentLabel } from '@/domain/influencer/theme-accent';
 import { useLocale, useT } from '@/i18n';
+import { copyTextToClipboard } from '@/services/share/template-share-service';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAdminPublishStore } from '@/stores/admin-publish-store';
 import { useAppUpdateStore } from '@/stores/app-update-store';
@@ -35,6 +45,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useLocaleStore } from '@/stores/locale-store';
 import { useReferralStore } from '@/stores/referral-store';
 import { useThemeStore } from '@/stores/theme-store';
+import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -61,9 +72,10 @@ export default function MeScreen() {
   const isGuest = useAuthStore((s) => s.isGuest);
   const token = useAuthStore((s) => s.token);
   const accountKey = useAuthStore((s) => s.accountKey);
-  const username = useAuthStore((s) => s.username);
-  const phoneMasked = useAuthStore((s) => s.phoneMasked);
-  const emailMasked = useAuthStore((s) => s.emailMasked);
+  const accountUsername = useAuthStore((s) => s.accountUsername);
+  const displayName = useAuthStore((s) => s.displayName);
+  const avatarUrl = useAuthStore((s) => s.avatarUrl);
+  const updateDisplayName = useAuthStore((s) => s.updateDisplayName);
   const credits = useAuthStore((s) => s.credits);
   const billingMe = useAuthStore((s) => s.billingMe);
   const activeSubscription =
@@ -116,6 +128,9 @@ export default function MeScreen() {
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
   const [languagePickerOpen, setLanguagePickerOpen] = useState(false);
+  const [editNameSheetOpen, setEditNameSheetOpen] = useState(false);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  const [prevAvatarUrl, setPrevAvatarUrl] = useState(avatarUrl);
   const [prevFocused, setPrevFocused] = useState(focused);
   const [retryingAccount, setRetryingAccount] = useState(false);
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false);
@@ -145,23 +160,36 @@ export default function MeScreen() {
     isAdmin,
     mockAdminEnabled,
   });
-  const contactMasked = !isGuest ? (phoneMasked || emailMasked) : null;
+  const copyableAccountId = resolveCopyableAccountId({ isGuest, accountUsername });
   const defaultIdentityName = defaultIdentity
     ? localizeIdentityName(defaultIdentity.id, defaultIdentity.name, locale)
     : null;
-  const accountSubtitle = contactMasked
-    ? defaultIdentityName
-      ? `${contactMasked} ${defaultIdentityName}`
-      : contactMasked
-    : defaultIdentityName
-      ? t('me.defaultIdentity', { name: defaultIdentityName })
-      : t('me.identitiesHint');
+  const accountSubtitle = resolveAccountSubtitle({
+    isGuest,
+    accountId: copyableAccountId,
+    defaultIdentityName,
+    labels: {
+      accountId: (id) => t('me.accountIdLine', { id }),
+      defaultIdentity: (name) => t('me.defaultIdentity', { name }),
+      identitiesHint: t('me.identitiesHint'),
+    },
+  });
+
+  if (prevAvatarUrl !== avatarUrl) {
+    setPrevAvatarUrl(avatarUrl);
+    if (avatarLoadFailed) {
+      setAvatarLoadFailed(false);
+    }
+  }
 
   if (prevFocused !== focused) {
     setPrevFocused(focused);
     if (!focused && (themePickerOpen || languagePickerOpen)) {
       setThemePickerOpen(false);
       setLanguagePickerOpen(false);
+    }
+    if (!focused && editNameSheetOpen) {
+      setEditNameSheetOpen(false);
     }
   }
 
@@ -234,13 +262,42 @@ export default function MeScreen() {
     }, 3000);
   };
 
-  const displayAccountName = isGuest
-    ? t('me.guest')
-    : !username || !username.trim()
-      ? t('me.accountFallback')
-      : isGenericWeChatFallbackName(username)
-        ? t('me.wechatUserFallback')
-        : username;
+  const displayAccountName = resolveAccountDisplayName({
+    isGuest,
+    displayName,
+    accountUsername,
+    labels: {
+      guest: t('me.guest'),
+      accountFallback: t('me.accountFallback'),
+      wechatUserFallback: t('me.wechatUserFallback'),
+      appleUserFallback: t('me.appleUserFallback'),
+      googleUserFallback: t('me.googleUserFallback'),
+    },
+  });
+  const editableInitialName =
+    displayName.trim() &&
+    !isGenericWeChatFallbackName(displayName) &&
+    !isGenericAppleFallbackName(displayName) &&
+    !isGenericGoogleFallbackName(displayName)
+      ? displayName.trim()
+      : '';
+  const usingRemoteAvatar = !isGuest && Boolean(avatarUrl) && !avatarLoadFailed;
+  const avatarSource = usingRemoteAvatar && avatarUrl
+    ? { uri: avatarUrl }
+    : (defaultIdentity?.previewAsset ?? MEDIA_ASSETS.starmiroHomeKnit);
+
+  const handleCopyAccountId = async () => {
+    if (!copyableAccountId) return;
+    if (Platform.OS !== 'web') {
+      void Haptics.selectionAsync().catch(() => {});
+    }
+    const result = await copyTextToClipboard(copyableAccountId);
+    if (result.ok) {
+      useToastStore.getState().show(t('me.accountIdCopied'), 'success');
+    } else {
+      useToastStore.getState().show(t('workPreview.copyUnsupported'), 'error');
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -259,31 +316,80 @@ export default function MeScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.accountCard}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('me.myIdentities')}
-            onPress={() => router.push('/identities')}
-            style={({ pressed }) => [styles.accountLeft, pressed && styles.pressed]}
-          >
-            <View style={[styles.avatar, { borderColor: accent.primary }]}>
-              <Image
-                source={defaultIdentity?.previewAsset ?? MEDIA_ASSETS.starmiroHomeKnit}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-                contentPosition="top"
-                cachePolicy="disk"
-                enforceEarlyResizing
-              />
+          <View style={styles.accountLeft}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('me.myIdentities')}
+              onPress={() => router.push('/identities')}
+              style={({ pressed }) => [styles.avatarPress, pressed && styles.pressed]}
+            >
+              <View style={styles.avatar}>
+                <Image
+                  source={avatarSource}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                  contentPosition="top"
+                  cachePolicy="disk"
+                  enforceEarlyResizing
+                  onError={() => {
+                    if (usingRemoteAvatar) {
+                      setAvatarLoadFailed(true);
+                    }
+                  }}
+                />
+                <View
+                  pointerEvents="none"
+                  style={[StyleSheet.absoluteFill, styles.avatarRing, { borderColor: accent.primary }]}
+                />
+              </View>
+            </Pressable>
+            <View style={styles.accountMetaRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  copyableAccountId
+                    ? t('me.copyAccountIdA11y', { id: copyableAccountId })
+                    : t('me.myIdentities')
+                }
+                onPress={() => {
+                  if (copyableAccountId) {
+                    void handleCopyAccountId();
+                  } else {
+                    router.push('/identities');
+                  }
+                }}
+                style={({ pressed }) => [styles.accountCopyTarget, pressed && styles.pressed]}
+              >
+                <View style={styles.accountNameRow}>
+                  <Text style={styles.accountName} numberOfLines={1}>
+                    {displayAccountName}
+                  </Text>
+                  {copyableAccountId ? (
+                    <Copy size={13} color={COLORS.textMuted} strokeWidth={2} />
+                  ) : null}
+                </View>
+                <Text style={styles.accountSub} numberOfLines={1}>
+                  {accountSubtitle}
+                </Text>
+              </Pressable>
+              {!isGuest ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('me.editDisplayNameA11y')}
+                  onPress={() => {
+                    setThemePickerOpen(false);
+                    setLanguagePickerOpen(false);
+                    setEditNameSheetOpen(true);
+                  }}
+                  style={({ pressed }) => [styles.editNameHit, pressed && styles.pressed]}
+                >
+                  <View style={styles.editNamePill}>
+                    <Pencil size={14} color={COLORS.textSecondary} strokeWidth={2} />
+                  </View>
+                </Pressable>
+              ) : null}
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.accountName} numberOfLines={1}>
-                {displayAccountName}
-              </Text>
-              <Text style={styles.accountSub} numberOfLines={1}>
-                {accountSubtitle}
-              </Text>
-            </View>
-          </Pressable>
+          </View>
           <InkButton
             label={isGuest ? t('me.signIn') : dataMode === 'mock' ? t('me.resetCredits') : t('me.signOut')}
             variant="secondary"
@@ -584,6 +690,13 @@ export default function MeScreen() {
         onClose={() => setPublishSheetOpen(false)}
       />
 
+      <DisplayNameEditSheet
+        visible={editNameSheetOpen}
+        currentName={editableInitialName}
+        onSubmit={updateDisplayName}
+        onClose={() => setEditNameSheetOpen(false)}
+      />
+
       <ThemeAccentPickerSheet
         visible={themePickerOpen}
         value={accentId}
@@ -658,27 +771,68 @@ const styles = StyleSheet.create({
   },
   accountLeft: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
+  },
+  avatarPress: {
+    borderRadius: RADII.pill,
   },
   avatar: {
     width: 46,
     height: 46,
     borderRadius: RADII.pill,
     overflow: 'hidden',
-    borderWidth: 1.5,
     backgroundColor: COLORS.surfaceSoft,
+  },
+  avatarRing: {
+    borderRadius: RADII.pill,
+    borderWidth: 1.5,
+  },
+  accountMetaRow: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  accountCopyTarget: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: TOUCH_TARGET_MIN,
+    justifyContent: 'center',
+  },
+  accountNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   accountName: {
     ...TYPOGRAPHY.cardTitle,
     color: COLORS.textPrimary,
+    flexShrink: 1,
   },
   accountSub: {
     ...TYPOGRAPHY.micro,
     fontWeight: '400',
     color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
     marginTop: 2,
+  },
+  editNameHit: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editNamePill: {
+    width: 32,
+    height: 32,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   walletCard: {
     ...SQUIRCLE,

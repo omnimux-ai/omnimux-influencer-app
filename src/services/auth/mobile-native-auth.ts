@@ -192,16 +192,20 @@ export async function signInWithGoogleIdToken(params: {
 export async function signInWithAppleIdentityToken(params: {
   identityToken: string;
   rawNonce: string;
+  displayName?: string;
 }): Promise<NativeAuthLoginOutcome> {
-  const raw = await postAuthJson<unknown>(
-    '/api/user/auth/apple',
-    {
-      identity_token: params.identityToken,
-      raw_nonce: params.rawNonce,
-      client_type: 'mobile_app',
-    },
-    { retryTransientNetwork: true },
-  );
+  const body: Record<string, unknown> = {
+    identity_token: params.identityToken,
+    raw_nonce: params.rawNonce,
+    client_type: 'mobile_app',
+  };
+  const trimmedName = params.displayName?.trim();
+  if (trimmedName) {
+    body.display_name = trimmedName;
+  }
+  const raw = await postAuthJson<unknown>('/api/user/auth/apple', body, {
+    retryTransientNetwork: true,
+  });
   return parseNativeAuthLoginResponse(raw, getActiveLocaleSnapshot(), getAppEdition());
 }
 

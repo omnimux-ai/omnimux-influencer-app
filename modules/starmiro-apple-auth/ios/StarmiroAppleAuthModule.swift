@@ -187,6 +187,14 @@ private final class AppleSignInSession: NSObject, ASAuthorizationControllerDeleg
     {
       payload["authorizationCode"] = authorizationCode
     }
+    if let fullName = credential.fullName {
+      let formatter = PersonNameComponentsFormatter()
+      formatter.style = .default
+      let formatted = formatter.string(from: fullName).trimmingCharacters(in: .whitespacesAndNewlines)
+      if !formatted.isEmpty {
+        payload["fullName"] = formatted
+      }
+    }
     finish(with: .success(payload))
   }
 

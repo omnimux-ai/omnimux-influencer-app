@@ -618,7 +618,7 @@ describe('auth gate domain rules', () => {
       readRepoFile('src/components/ui/BottomSheetModal.tsx'),
     ]);
     expect(meSrc).toMatch(/<BottomSheetModal\s+presentation="overlay"\s+visible=\{deleteSheetOpen\}/);
-    expect(meSrc).toContain('isGenericWeChatFallbackName(username)');
+    expect(meSrc).toContain('resolveAccountDisplayName');
     expect(bottomSheetSrc).toContain("pointerEvents={props.visible ? 'auto' : 'none'}");
     expect(bottomSheetSrc).toContain('accessibilityViewIsModal={props.visible}');
   });
