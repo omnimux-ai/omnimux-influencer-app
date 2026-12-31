@@ -69,6 +69,50 @@ describe('media validation and R2 presign guard', () => {
     );
     expect(validTosPathStyle.ok).toBe(true);
 
+    // Regression: long bucket labels on non-R2 hosts must not backtrack (Hermes regex stack overflow).
+    expect(
+      validatePresignUploadTarget(
+        'https://media-storage-bucket.tos-s3-cn-beijing.volces.com/videos/file_1.mp4?X-Amz-Signature=abc',
+      ).ok,
+    ).toBe(true);
+    expect(
+      validatePresignUploadTarget(
+        `https://${'a'.repeat(63)}.tos-s3-cn-beijing.volces.com/videos/file_1.mp4?X-Amz-Signature=abc`,
+      ).ok,
+    ).toBe(true);
+
+    // R2 and Volcengine TOS label-boundary checks.
+    expect(
+      validatePresignUploadTarget('https://r2.cloudflarestorage.com/x').ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget('https://account.r2.cloudflarestorage.com/x').ok,
+    ).toBe(true);
+    expect(
+      validatePresignUploadTarget('https://a.b.c.r2.cloudflarestorage.com/x').ok,
+    ).toBe(true);
+    expect(
+      validatePresignUploadTarget('https://tos-s3-a.volces.com/x').ok,
+    ).toBe(true);
+    expect(
+      validatePresignUploadTarget('https://tos-s3--cn.volces.com/x').ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget('https://tos-s3-.volces.com/x').ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget('https://a.b.tos-s3-cn-beijing.volces.com/x').ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget(`https://${'a'.repeat(64)}.tos-s3-cn-beijing.volces.com/x`).ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget('https://-bad.r2.cloudflarestorage.com/x').ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget('https://bad-.r2.cloudflarestorage.com/x').ok,
+    ).toBe(false);
+
     // Reject internal Volcengine endpoints, arbitrary subdomains, lookalikes, custom ports, HTTP, and userinfo.
     expect(
       validatePresignUploadTarget('https://media-bucket.tos-s3-cn-beijing.ivolces.com/photos/file_1.png').ok,
