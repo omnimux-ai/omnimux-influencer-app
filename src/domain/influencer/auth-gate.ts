@@ -71,6 +71,7 @@ export interface NativeAuthUserSummary {
   id: number;
   username: string;
   display_name?: string;
+  avatar_url?: string;
   quota: number;
   phone_masked?: string;
   email_masked?: string;
@@ -190,6 +191,8 @@ export function parseNativeAuthLoginResponse(
         username: typeof userObj.username === 'string' ? userObj.username : '',
         display_name:
           typeof userObj.display_name === 'string' ? userObj.display_name : undefined,
+        avatar_url:
+          typeof userObj.avatar_url === 'string' ? userObj.avatar_url : undefined,
         quota: typeof userObj.quota === 'number' ? userObj.quota : 0,
         phone_masked:
           typeof userObj.phone_masked === 'string' ? userObj.phone_masked : undefined,

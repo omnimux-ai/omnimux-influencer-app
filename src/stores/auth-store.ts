@@ -29,9 +29,15 @@ import {
   type LocalizedStorePrice,
 } from '@/domain/influencer/app-billing';
 import {
+  formatProfileUpdateError,
+  normalizeAccountAvatarUrl,
+  validateAccountDisplayName,
+} from '@/domain/influencer/account-profile';
+import {
   classifyDeviceBrowserResult,
   evaluateWeChatNativePrecheck,
   formatNativeAuthErrorMessage,
+  isSessionExpiredError,
   isValidCnMobile,
   isValidEmailAddress,
   isValidSmsOtpCode,
@@ -141,6 +147,9 @@ interface AuthState {
   accountKey: AccountStorageScope | null;
   isGuest: boolean;
   username: string;
+  accountUsername: string;
+  displayName: string;
+  avatarUrl: string | null;
   userRole: number;
   isAdmin: boolean;
   canPublishTemplates: boolean;
@@ -218,6 +227,9 @@ interface AuthState {
     { ok: true } | { ok: false; cancelled?: boolean; error?: string }
   >;
   applyDevAuthToken: (token: string) => Promise<boolean>;
+  updateDisplayName: (
+    rawName: string,
+  ) => Promise<{ ok: true; displayName: string } | { ok: false; error: string }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<number | null>;
   refreshBilling: () => Promise<AppBillingMe | null>;
@@ -366,11 +378,17 @@ async function completeNativeAuthSession(
   const effectiveQuota = billing.me?.enabled
     ? billing.me.balances.total_available_quota
     : me.quota;
+  const nextAccountUsername = me.username.trim();
+  const nextDisplayName = (me.display_name || '').trim();
+  const nextAvatarUrl = normalizeAccountAvatarUrl(me.avatar_url ?? outcome.user.avatar_url);
   set({
     isGuest: false,
     token: outcome.accessToken,
     accountKey: resolvedAccountKey,
-    username: me.display_name || me.username,
+    username: nextDisplayName || nextAccountUsername,
+    accountUsername: nextAccountUsername,
+    displayName: nextDisplayName,
+    avatarUrl: nextAvatarUrl,
     userRole: typeof me.role === 'number' ? me.role : 0,
     isAdmin: isAdminUserRole(me.role),
     canPublishTemplates: hasAdminTemplatePublishPermission(me),
@@ -405,6 +423,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   accountKey: null,
   isGuest: INITIAL_DATA_MODE === 'live',
   username: INITIAL_DATA_MODE === 'mock' ? tActive('store.auth.demoUser') : '',
+  accountUsername: INITIAL_DATA_MODE === 'mock' ? 'demo_starmiro' : '',
+  displayName: INITIAL_DATA_MODE === 'mock' ? tActive('store.auth.demoUser') : '',
+  avatarUrl: null,
   userRole: 0,
   isAdmin: false,
   canPublishTemplates: false,
@@ -477,6 +498,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         token: null,
         accountKey: null,
         username: '',
+        accountUsername: '',
+        displayName: '',
+        avatarUrl: null,
         userRole: 0,
         isAdmin: false,
         canPublishTemplates: false,
@@ -535,12 +559,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const effectiveQuota = billing.me?.enabled
         ? billing.me.balances.total_available_quota
         : me.quota;
+      const nextAccountUsername = me.username.trim();
+      const nextDisplayName = (me.display_name || '').trim();
+      const nextAvatarUrl = normalizeAccountAvatarUrl(me.avatar_url);
       set({
         initialized: true,
         token: stored,
         accountKey: resolvedAccountKey,
         isGuest: false,
-        username: me.display_name || me.username,
+        username: nextDisplayName || nextAccountUsername,
+        accountUsername: nextAccountUsername,
+        displayName: nextDisplayName,
+        avatarUrl: nextAvatarUrl,
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
@@ -572,6 +602,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           token: null,
           accountKey: null,
           username: '',
+          accountUsername: '',
+          displayName: '',
+          avatarUrl: null,
           userRole: 0,
           isAdmin: false,
           canPublishTemplates: false,
@@ -615,13 +648,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     activeDevicePollAbort = null;
     clearAppQueryCache();
     if (mode === 'mock') {
+      const demoUser = tActive('store.auth.demoUser');
       set({
         dataMode: 'mock',
         initialized: true,
         token: null,
         accountKey: null,
         isGuest: false,
-        username: tActive('store.auth.demoUser'),
+        username: demoUser,
+        accountUsername: 'demo_starmiro',
+        displayName: demoUser,
+        avatarUrl: null,
         userRole: 0,
         isAdmin: false,
         canPublishTemplates: false,
@@ -657,6 +694,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accountKey: null,
         isGuest: true,
         username: '',
+        accountUsername: '',
+        displayName: '',
+        avatarUrl: null,
         userRole: 0,
         isAdmin: false,
         canPublishTemplates: false,
@@ -727,6 +767,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       token: null,
       accountKey: null,
       username: '',
+      accountUsername: '',
+      displayName: '',
+      avatarUrl: null,
       userRole: 0,
       isAdmin: false,
       canPublishTemplates: false,
@@ -754,11 +797,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   async signInDemo() {
     authStateEpoch += 1;
     await writeStoredToken('demo_mock_session_token');
+    const demoUser = tActive('store.auth.demoUser');
     set({
       isGuest: false,
       token: 'demo_mock_session_token',
       accountKey: null,
-      username: tActive('store.auth.demoUser'),
+      username: demoUser,
+      accountUsername: 'demo_starmiro',
+      displayName: demoUser,
+      avatarUrl: null,
       phoneMasked: null,
       emailMasked: null,
       wechatOpenBound: false,
@@ -798,6 +845,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       accountKey: null,
       isGuest: true,
       username: '',
+      accountUsername: '',
+      displayName: '',
+      avatarUrl: null,
       phoneMasked: null,
       emailMasked: null,
       wechatOpenBound: false,
@@ -921,11 +971,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const effectiveQuota = billing.me?.enabled
         ? billing.me.balances.total_available_quota
         : me.quota;
+      const nextAccountUsername = me.username.trim();
+      const nextDisplayName = (me.display_name || '').trim();
+      const nextAvatarUrl = normalizeAccountAvatarUrl(me.avatar_url);
       set({
         isGuest: false,
         token: resolvedToken,
         accountKey: resolvedAccountKey,
-        username: me.display_name || me.username,
+        username: nextDisplayName || nextAccountUsername,
+        accountUsername: nextAccountUsername,
+        displayName: nextDisplayName,
+        avatarUrl: nextAvatarUrl,
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
@@ -1088,11 +1144,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const effectiveQuota = billing.me?.enabled
         ? billing.me.balances.total_available_quota
         : me.quota;
+      const nextAccountUsername = me.username.trim();
+      const nextDisplayName = (me.display_name || '').trim();
+      const nextAvatarUrl = normalizeAccountAvatarUrl(me.avatar_url);
       set({
         isGuest: false,
         token: resolvedToken,
         accountKey: resolvedAccountKey,
-        username: me.display_name || me.username,
+        username: nextDisplayName || nextAccountUsername,
+        accountUsername: nextAccountUsername,
+        displayName: nextDisplayName,
+        avatarUrl: nextAvatarUrl,
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: true,
@@ -1162,7 +1224,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ loginBusy: true });
       try {
         await get().signInDemo();
-        set({ phoneMasked: maskCnMobileDisplay(normalized) });
+        const masked = maskCnMobileDisplay(normalized);
+        set({
+          phoneMasked: masked,
+          accountUsername: 'sms_demo1234',
+          displayName: masked,
+          username: masked,
+        });
         return { ok: true };
       } finally {
         set({ loginBusy: false });
@@ -1536,6 +1604,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const outcome = await signInWithAppleIdentityToken({
         identityToken: result.identityToken,
         rawNonce,
+        displayName: result.fullName,
       });
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return { ok: false, cancelled: true };
@@ -1550,6 +1619,65 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
       }
+    }
+  },
+
+  async updateDisplayName(rawName) {
+    const locale = getActiveLocaleSnapshot();
+    const validated = validateAccountDisplayName(rawName);
+    if (!validated.ok) {
+      return {
+        ok: false,
+        error: tActive(
+          validated.code === 'empty'
+            ? 'me.editDisplayNameEmpty'
+            : 'me.editDisplayNameTooLong',
+          { max: 20 },
+        ),
+      };
+    }
+    const mode = get().dataMode;
+    if (mode === 'mock') {
+      set({
+        displayName: validated.value,
+        username: validated.value,
+      });
+      return { ok: true, displayName: validated.value };
+    }
+    const token = get().token;
+    if (!token || get().isGuest) {
+      return {
+        ok: false,
+        error: formatProfileUpdateError({ status: 401 }, locale),
+      };
+    }
+    const flowEpoch = authStateEpoch;
+    try {
+      const updated = await gatewayApi.updateProfileDisplayName(token, validated.value);
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live' || get().token !== token) {
+        return { ok: false, error: tActive('store.referral.authChanged') };
+      }
+      const nextDisplayName = (updated.display_name || validated.value).trim();
+      const nextAccountUsername =
+        typeof updated.username === 'string' && updated.username.trim()
+          ? updated.username.trim()
+          : get().accountUsername;
+      const nextAvatarUrl =
+        updated.avatar_url !== undefined
+          ? normalizeAccountAvatarUrl(updated.avatar_url)
+          : get().avatarUrl;
+      set({
+        displayName: nextDisplayName,
+        accountUsername: nextAccountUsername,
+        username: nextDisplayName || nextAccountUsername,
+        avatarUrl: nextAvatarUrl,
+      });
+      return { ok: true, displayName: nextDisplayName };
+    } catch (err) {
+      if (flowEpoch === authStateEpoch && get().token === token && isSessionExpiredError(err)) {
+        await get().handleSessionExpired({ deferGate: true });
+      }
+      return { ok: false, error: formatProfileUpdateError(err, locale) };
     }
   },
 
@@ -1574,6 +1702,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       token: null,
       accountKey: null,
       username: '',
+      accountUsername: '',
+      displayName: '',
+      avatarUrl: null,
       userRole: 0,
       isAdmin: false,
       canPublishTemplates: false,
@@ -1645,13 +1776,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billing.catalog ?? get().billingCatalog,
         billing.me ?? get().billingMe,
       );
+      const nextAccountUsername = me.username.trim();
+      const nextDisplayName = (me.display_name || '').trim();
+      const nextAvatarUrl = normalizeAccountAvatarUrl(me.avatar_url);
       set({
         accountKey: resolvedAccountKey,
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
         billingCatalog: nextCatalog,
         billingMe: billing.me ?? get().billingMe,
-        username: me.display_name || me.username,
+        username: nextDisplayName || nextAccountUsername,
+        accountUsername: nextAccountUsername,
+        displayName: nextDisplayName,
+        avatarUrl: nextAvatarUrl,
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),

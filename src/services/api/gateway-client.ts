@@ -188,6 +188,7 @@ export interface SelfUserInfo {
   id: number;
   username: string;
   display_name?: string;
+  avatar_url?: string;
   quota: number;
   role?: number;
   permissions?: {
@@ -608,6 +609,18 @@ export const gatewayApi = {
 
   fetchSelf(token: string) {
     return requestJson<SelfUserInfo>('/api/user/self', token);
+  },
+
+  updateProfileDisplayName(token: string, displayName: string) {
+    return requestJson<{
+      id?: number;
+      username?: string;
+      display_name?: string;
+      avatar_url?: string;
+    }>('/api/influencer/v1/profile', token, {
+      method: 'PUT',
+      body: JSON.stringify({ display_name: displayName }),
+    });
   },
 
   async fetchPricing(token: string | null) {

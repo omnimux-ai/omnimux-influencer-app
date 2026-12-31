@@ -7,6 +7,7 @@ export type AppleAuthSignInResult =
       identityToken: string;
       authorizationCode?: string;
       user?: string;
+      fullName?: string;
     }
   | {
       status: 'cancelled';
