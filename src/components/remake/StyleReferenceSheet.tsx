@@ -70,6 +70,7 @@ import { optimizeLocalImageForUpload } from '@/services/media/image-upload-optim
 import { cleanupCapturedFrameFile } from '@/services/media/video-frame-capture';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
+import type { SubmitNavigationOptions } from '@/stores/workbench/types';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import type { StyleReferenceInput } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -85,7 +86,11 @@ export interface StyleReferenceSheetProps {
   creditsCost: number;
   onClose: () => void;
   onApplyDirect: (dim: StyleDimensionId, input: StyleReferenceInput) => void;
-  onStartExtract: (dim: StyleDimensionId, input: StyleReferenceInput) => Promise<boolean>;
+  onStartExtract: (
+    dim: StyleDimensionId,
+    input: StyleReferenceInput,
+    opts?: SubmitNavigationOptions,
+  ) => Promise<boolean>;
   onCommitMode: (dim: StyleDimensionId, viewMode: 'extracted' | 'original') => void;
 }
 
@@ -237,6 +242,13 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   const scrubberRef = useRef<VideoFrameScrubberHandle | null>(null);
   const pendingTempUrisRef = useRef<Set<string>>(new Set());
   const pendingTempVideoUrisRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const existingSourceUriRef = useRef(props.existingRecord?.sourceUri);
   const existingCustomUriRef = useRef(props.existingCustomImage?.uri);
 
@@ -532,7 +544,13 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     setSubmittingExtract(true);
     try {
       pendingTempUrisRef.current.delete(draftInput.uri);
-      const started = await props.onStartExtract(props.dim, draftInput);
+      const started = await props.onStartExtract(props.dim, draftInput, {
+        onRetrySubmitted: () => {
+          if (!mountedRef.current) return;
+          cleanupTempVideos();
+          props.onClose();
+        },
+      });
       if (started) {
         cleanupTempVideos();
         props.onClose();

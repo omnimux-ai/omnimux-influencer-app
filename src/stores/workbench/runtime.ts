@@ -7,6 +7,11 @@ import { getApiBaseUrl, getInitialDataMode, getMediaBaseUrl, type DataMode } fro
 import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import { tActive } from '@/i18n/translate';
 import { isSessionExpiredError } from '@/domain/influencer/auth-gate';
+import {
+  runPreSubmitBalanceGate,
+  type PreSubmitBalanceGateParams,
+  type PreSubmitBalanceGateResult,
+} from '@/domain/influencer/balance-gate';
 import { summarizeDiagnosticError } from '@/domain/influencer/error-observability';
 import { isLiveAccountScope, resolveIdentityStorageScope, type AccountStorageScope, type IdentityStorageScope } from '@/domain/influencer/identity-scope';
 import { areTaskListsEqual, filterVisibleWorkTasks, hasActiveGatewayTasks, hydrateMultiviewTasks, mergeGatewayCharactersIntoIdentities, mergeLocalVideoTaskMetadata, normalizeGatewayTask, prependTaskToWorks, reconcileAutoDefaultIdentityTasks, type GatewayCapabilities } from '@/domain/influencer/live-adapters';
@@ -1692,6 +1697,29 @@ export function reconcileRemainingOptimisticTasks(
 }
 
 
+
+export function ensureSufficientBalanceBeforeSubmit(
+  params: PreSubmitBalanceGateParams,
+): Promise<PreSubmitBalanceGateResult> {
+  return runPreSubmitBalanceGate(params, {
+    getAuthSnapshot: () => {
+      const auth = useAuthStore.getState();
+      return {
+        dataMode: auth.dataMode,
+        isGuest: auth.isGuest,
+        token: auth.token,
+        credits: auth.credits,
+        balanceSynced: auth.balanceSynced,
+        billingMe: auth.billingMe,
+      };
+    },
+    getScope: () => getCurrentStorageScope(),
+    refreshProfile: (opts) => useAuthStore.getState().refreshProfile(opts),
+    openLoginGate: (reason) => useAuthStore.getState().openLoginGate(reason),
+    openPaywall: (requiredCredits, onResume) =>
+      useAuthStore.getState().openPaywall(requiredCredits, onResume),
+  });
+}
 
 export function createOptimisticJobHelpers(
   set: WorkbenchSet,

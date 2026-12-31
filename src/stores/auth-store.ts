@@ -28,6 +28,7 @@ import {
   type AppBillingProduct,
   type LocalizedStorePrice,
 } from '@/domain/influencer/app-billing';
+import { resolveRefreshedBalanceSnapshot } from '@/domain/influencer/balance-gate';
 import {
   formatProfileUpdateError,
   MAX_ACCOUNT_DISPLAY_NAME_LENGTH,
@@ -162,6 +163,7 @@ interface AuthState {
   appleBound: boolean;
   rawQuota: number;
   credits: number;
+  balanceSynced: boolean;
   bootstrapError: string | null;
   billingCatalog: AppBillingCatalog | null;
   billingMe: AppBillingMe | null;
@@ -232,7 +234,7 @@ interface AuthState {
     rawName: string,
   ) => Promise<{ ok: true; displayName: string } | { ok: false; error: string }>;
   signOut: () => Promise<void>;
-  refreshProfile: () => Promise<number | null>;
+  refreshProfile: (opts?: { timeoutMs?: number; skipCatalog?: boolean }) => Promise<number | null>;
   refreshBilling: () => Promise<AppBillingMe | null>;
   syncStoreKitPrices: (
     catalogOverride?: AppBillingCatalog | null,
@@ -298,32 +300,33 @@ function createInitialMockBillingMe(permanentCredits = INITIAL_MOCK_CREDITS): Ap
 
 async function fetchOptionalAppBilling(
   token: string,
-  opts?: { cachedCatalog?: AppBillingCatalog | null },
+  opts?: { cachedCatalog?: AppBillingCatalog | null; timeoutMs?: number; skipCatalog?: boolean },
 ): Promise<{
   catalog: AppBillingCatalog | null;
   me: AppBillingMe | null;
   catalogError?: unknown;
   meError?: unknown;
 }> {
-  if (opts?.cachedCatalog) {
+  const reqOpts = opts?.timeoutMs ? { timeoutMs: opts.timeoutMs } : undefined;
+  if (opts?.skipCatalog || opts?.cachedCatalog) {
     try {
-      const me = await gatewayApi.fetchBillingMe(token);
+      const me = await gatewayApi.fetchBillingMe(token, reqOpts);
       return {
-        catalog: opts.cachedCatalog,
+        catalog: opts?.cachedCatalog ?? null,
         me,
       };
     } catch (meError) {
       console.warn('[auth-billing] fetchBillingMe failed', summarizeDiagnosticError(meError));
       return {
-        catalog: opts.cachedCatalog,
+        catalog: opts?.cachedCatalog ?? null,
         me: null,
         meError,
       };
     }
   }
   const [catRes, meRes] = await Promise.allSettled([
-    gatewayApi.fetchBillingCatalog(token),
-    gatewayApi.fetchBillingMe(token),
+    gatewayApi.fetchBillingCatalog(token, reqOpts),
+    gatewayApi.fetchBillingMe(token, reqOpts),
   ]);
   const catalogError = catRes.status === 'rejected' ? catRes.reason : undefined;
   const meError = meRes.status === 'rejected' ? meRes.reason : undefined;
@@ -402,6 +405,7 @@ async function completeNativeAuthSession(
     appleBound: Boolean(me.apple_bound ?? outcome.user.apple_bound),
     rawQuota: effectiveQuota,
     credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
+    balanceSynced: true,
     billingCatalog: billing.catalog,
     billingMe: billing.me,
     billingError: null,
@@ -440,6 +444,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   appleBound: false,
   rawQuota: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS * 50_000 : 0,
   credits: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS : 0,
+  balanceSynced: INITIAL_DATA_MODE === 'mock',
   bootstrapError: null,
   billingCatalog:
     INITIAL_DATA_MODE === 'mock' ? getDefaultAppBillingCatalog(getAppEdition()) : null,
@@ -514,6 +519,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         appleBound: false,
         credits: 0,
         rawQuota: 0,
+        balanceSynced: false,
         bootstrapError: null,
       });
       sessionPreHydrateFn?.('live', null, { isGuest: true, accountKey: null });
@@ -522,7 +528,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // Commit known local credentials optimistically (keeping initialized: false) only when
     // the stored key is already host-scoped for the active API origin.
     if (shouldOptimisticallyPreHydrate(storedAccountKey, storedTokenOrigin, currentApiOrigin)) {
-      set({ token: stored, accountKey: storedAccountKey, isGuest: false });
+      set({
+        token: stored,
+        accountKey: storedAccountKey,
+        isGuest: false,
+        balanceSynced: false,
+      });
       sessionPreHydrateFn?.('live', stored, { isGuest: false, accountKey: storedAccountKey });
     }
     try {
@@ -584,6 +595,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
+        balanceSynced: true,
         billingCatalog: billing.catalog,
         billingMe: billing.me,
         billingError: null,
@@ -618,6 +630,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           appleBound: false,
           credits: 0,
           rawQuota: 0,
+          balanceSynced: false,
           bootstrapError: null,
         });
         return;
@@ -673,6 +686,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         appleBound: false,
         rawQuota: INITIAL_MOCK_CREDITS * 50_000,
         credits: INITIAL_MOCK_CREDITS,
+        balanceSynced: true,
         billingCatalog: getDefaultAppBillingCatalog(getAppEdition()),
         billingMe: createInitialMockBillingMe(),
         billingBusy: false,
@@ -711,6 +725,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         appleBound: false,
         rawQuota: 0,
         credits: 0,
+        balanceSynced: false,
         billingCatalog: null,
         billingMe: null,
         billingBusy: false,
@@ -783,6 +798,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       appleBound: false,
       credits: 0,
       rawQuota: 0,
+      balanceSynced: false,
       billingCatalog: null,
       billingMe: null,
       billingError: null,
@@ -816,6 +832,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       appleBound: false,
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
+      balanceSynced: true,
       billingCatalog: getDefaultAppBillingCatalog(getAppEdition()),
       billingMe: createInitialMockBillingMe(INITIAL_MOCK_CREDITS),
       onboardingGuideDismissed: false,
@@ -858,6 +875,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       appleBound: false,
       rawQuota: 0,
       credits: 0,
+      balanceSynced: false,
       bootstrapError: null,
       loginGateOpen: false,
       loginBusy: false,
@@ -995,6 +1013,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
+        balanceSynced: true,
         billingCatalog: billing.catalog,
         billingMe: billing.me,
         billingError: null,
@@ -1168,6 +1187,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
+        balanceSynced: true,
         billingCatalog: billing.catalog ?? get().billingCatalog,
         billingMe: billing.me ?? get().billingMe,
         bootstrapError: null,
@@ -1716,6 +1736,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       appleBound: false,
       credits: 0,
       rawQuota: 0,
+      balanceSynced: false,
       billingCatalog: null,
       billingMe: null,
       billingError: null,
@@ -1726,14 +1747,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     useToastStore.getState().show(tActive('store.auth.signedOut'), 'info');
   },
 
-  async refreshProfile() {
+  async refreshProfile(opts) {
     const { dataMode, token } = get();
     if (dataMode === 'mock') return get().rawQuota;
     if (!token) return null;
+    const reqOpts = opts?.timeoutMs ? { timeoutMs: opts.timeoutMs } : undefined;
     try {
       const [me, billing] = await Promise.all([
-        gatewayApi.fetchSelf(token),
-        fetchOptionalAppBilling(token, { cachedCatalog: get().billingCatalog }),
+        gatewayApi.fetchSelf(token, reqOpts),
+        fetchOptionalAppBilling(token, {
+          cachedCatalog: get().billingCatalog,
+          timeoutMs: opts?.timeoutMs,
+          skipCatalog: opts?.skipCatalog,
+        }),
       ]);
       if (get().dataMode !== 'live' || get().token !== token) {
         return null;
@@ -1770,22 +1796,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (resolvedAccountKey !== prevAccountKey) {
         void writeStoredAccountKey(resolvedAccountKey);
       }
-      const effectiveQuota = billing.me?.enabled
-        ? billing.me.balances.total_available_quota
-        : me.quota;
+      const balanceSnapshot = resolveRefreshedBalanceSnapshot({
+        selfRawQuota: me.quota,
+        freshBillingMe: billing.me,
+        previousBillingMe: get().billingMe,
+      });
       const nextCatalog = syncBillingCatalogEligibility(
         billing.catalog ?? get().billingCatalog,
-        billing.me ?? get().billingMe,
+        balanceSnapshot.effectiveBillingMe,
       );
       const nextAccountUsername = me.username.trim();
       const nextDisplayName = (me.display_name || '').trim();
       const nextAvatarUrl = normalizeAccountAvatarUrl(me.avatar_url);
       set({
         accountKey: resolvedAccountKey,
-        rawQuota: effectiveQuota,
-        credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
+        rawQuota: balanceSnapshot.rawQuota,
+        credits: balanceSnapshot.credits,
+        balanceSynced: true,
         billingCatalog: nextCatalog,
-        billingMe: billing.me ?? get().billingMe,
+        billingMe: balanceSnapshot.effectiveBillingMe,
         username: nextDisplayName || nextAccountUsername,
         accountUsername: nextAccountUsername,
         displayName: nextDisplayName,
@@ -1801,7 +1830,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         bootstrapError: null,
       });
       void get().syncStoreKitPrices(nextCatalog);
-      return effectiveQuota;
+      return balanceSnapshot.rawQuota;
     } catch (error) {
       if (
         get().dataMode === 'live' &&
@@ -1842,6 +1871,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (billing.me?.enabled) {
         updates.rawQuota = billing.me.balances.total_available_quota;
         updates.credits = billing.me.balances.total_available_credits;
+        updates.balanceSynced = true;
       }
       set(updates);
       void get().syncStoreKitPrices(nextCatalog);
@@ -2017,6 +2047,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, nextMe),
         rawQuota: nextMe.balances.total_available_quota,
         credits: nextMe.balances.total_available_credits,
+        balanceSynced: true,
         billingError: null,
         ...(shouldResume
           ? {
@@ -2107,6 +2138,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billingCatalog: nextCatalog,
         rawQuota: nextQuota,
         credits: verified.billing.balances.total_available_credits,
+        balanceSynced: true,
         billingError: null,
         ...(shouldResume
           ? {
@@ -2178,6 +2210,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, res.billing),
         rawQuota: res.billing.balances.total_available_quota,
         credits: res.billing.balances.total_available_credits,
+        balanceSynced: true,
         billingError: feedback.ok ? null : feedback.message,
       });
       useToastStore.getState().show(feedback.message, feedback.tone);
@@ -2244,6 +2277,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, verified.billing),
         rawQuota: nextQuota,
         credits: verified.billing.balances.total_available_credits,
+        balanceSynced: true,
         billingError: null,
       });
       if (nextQuota > prevQuota) {
@@ -2349,6 +2383,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       rawQuota: nextRaw,
       credits: rawQuotaToCredits(nextRaw),
+      balanceSynced: true,
       billingMe: nextBillingMe,
       pendingPaywall: nextPending,
       paywallOpen: false,
@@ -2366,6 +2401,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
+      balanceSynced: true,
       billingMe: createInitialMockBillingMe(INITIAL_MOCK_CREDITS),
       onboardingGuideDismissed: false,
     });
