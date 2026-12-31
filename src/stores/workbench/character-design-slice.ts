@@ -25,6 +25,8 @@ import {
 } from '@/domain/influencer/public-style-assets';
 import {
   isGatewayStaleReferenceImageError,
+  isHttpSchemeUrl,
+  isPublicHttpsMediaUrl,
   resolveReusableRemoteUrl,
 } from '@/domain/influencer/remote-media-expiry';
 import { createIdempotentRequestId } from '@/domain/influencer/request-id';
@@ -61,7 +63,7 @@ function isRefPhotoReadyInCache(
   scope: ReturnType<typeof getCurrentStorageScope>,
 ): boolean {
   if (!refPhoto) return true;
-  if (typeof refPhoto.uri === 'string' && refPhoto.uri.startsWith('http')) {
+  if (typeof refPhoto.uri === 'string' && isPublicHttpsMediaUrl(refPhoto.uri)) {
     return true;
   }
   const reusable = resolveReusableRemoteUrl({
@@ -258,7 +260,7 @@ export function createCharacterDesignSlice(
             if (input.refPhoto) {
               const hasLocalFallback =
                 typeof input.refPhoto.uri === 'string' &&
-                !input.refPhoto.uri.startsWith('http') &&
+                !isHttpSchemeUrl(input.refPhoto.uri) &&
                 !input.refPhoto.uri.startsWith('mock://');
               const reusable = resolveReusableRemoteUrl({
                 remoteUrl: input.refPhoto.remoteUrl,
@@ -357,7 +359,7 @@ export function createCharacterDesignSlice(
               if (
                 input.refPhoto &&
                 typeof input.refPhoto.uri === 'string' &&
-                !input.refPhoto.uri.startsWith('http') &&
+                !isHttpSchemeUrl(input.refPhoto.uri) &&
                 isGatewayStaleReferenceImageError(submitErr)
               ) {
                 const reuploaded = await uploadLocalOrAssetImageToGateway({

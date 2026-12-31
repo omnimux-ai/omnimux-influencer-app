@@ -580,4 +580,19 @@ describe('CN domestic character design payload & pricing compiler', () => {
     expect(stageStylesSrc).not.toContain('subcatRail:');
     expect(previewModalSrc).toContain("task.kind === 'styling' || task.kind === 'character'");
   });
+
+  it('rejects localhost and plain HTTP cloud ref URLs in isCnCloudRefVisualEligible', () => {
+    expect(
+      isCnCloudRefVisualEligible({
+        ...SAMPLE_CLOUD_REFS.hair,
+        imageUrl: 'https://localhost/asset.webp',
+      }),
+    ).toBe(false);
+    expect(
+      isCnCloudRefVisualEligible({
+        ...SAMPLE_CLOUD_REFS.hair,
+        imageUrl: 'http://media.example.cn/asset.webp',
+      }),
+    ).toBe(false);
+  });
 });

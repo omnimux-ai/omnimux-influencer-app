@@ -1,4 +1,5 @@
 import { fromCnWireModelId } from './cn-model-compliance';
+import { isHttpSchemeUrl, isPublicHttpsMediaUrl } from './remote-media-expiry';
 import {
   getIdentityModelMeta,
   getViewModeSpec,
@@ -959,6 +960,51 @@ export function mergeGatewayCharactersIntoIdentities(
 
     if (existingIdx >= 0) {
       const curr = next[existingIdx];
+      const taskImageIsPublicHttps = isPublicHttpsMediaUrl(task.image_uri);
+      const cleanRemoteShots: Partial<Record<'front' | 'half' | 'full' | 'side_full', string>> = {};
+      if (curr.remoteShots) {
+        for (const slot of ['front', 'half', 'full', 'side_full'] as const) {
+          const val = curr.remoteShots[slot];
+          if (typeof val === 'string' && isPublicHttpsMediaUrl(val)) {
+            cleanRemoteShots[slot] = val.trim();
+          }
+        }
+      }
+      const nextRemoteFront =
+        cleanRemoteShots.front ?? (taskImageIsPublicHttps ? task.image_uri.trim() : undefined);
+      const nextRemoteShots = {
+        ...cleanRemoteShots,
+        ...(nextRemoteFront ? { front: nextRemoteFront } : {}),
+      };
+      const currFrontShot = curr.shots.front;
+      const shouldKeepCurrFrontShot =
+        currFrontShot !== undefined &&
+        currFrontShot !== '' &&
+        (typeof currFrontShot !== 'string' ||
+          !isHttpSchemeUrl(currFrontShot) ||
+          isPublicHttpsMediaUrl(currFrontShot));
+      const nextShotExpiresAt: Partial<Record<'front' | 'half' | 'full' | 'side_full', number>> = {};
+      if (curr.remoteShotExpiresAt) {
+        for (const slot of ['front', 'half', 'full', 'side_full'] as const) {
+          const nextUrl = nextRemoteShots[slot];
+          const prevUrl = curr.remoteShots?.[slot];
+          const val = curr.remoteShotExpiresAt[slot];
+          if (nextUrl && prevUrl?.trim() === nextUrl && typeof val === 'number') {
+            nextShotExpiresAt[slot] = val;
+          }
+        }
+      }
+      const nextShotFileIds: Partial<Record<'front' | 'half' | 'full' | 'side_full', string>> = {};
+      if (curr.remoteShotFileIds) {
+        for (const slot of ['front', 'half', 'full', 'side_full'] as const) {
+          const nextUrl = nextRemoteShots[slot];
+          const prevUrl = curr.remoteShots?.[slot];
+          const val = curr.remoteShotFileIds[slot];
+          if (nextUrl && prevUrl?.trim() === nextUrl && typeof val === 'string' && val.trim()) {
+            nextShotFileIds[slot] = val;
+          }
+        }
+      }
       next[existingIdx] = {
         ...curr,
         previewAsset: task.image_uri,
@@ -974,18 +1020,19 @@ export function mergeGatewayCharactersIntoIdentities(
           ? { identityLock }
           : {}),
         ...((viewMode || modelId) && !curr.sourceType ? { sourceType: 'generated' as const } : {}),
-        remoteShots: {
-          ...curr.remoteShots,
-          front: curr.remoteShots?.front ?? task.image_uri,
-        },
+        remoteShots: Object.keys(nextRemoteShots).length > 0 ? nextRemoteShots : undefined,
+        remoteShotExpiresAt:
+          Object.keys(nextShotExpiresAt).length > 0 ? nextShotExpiresAt : undefined,
+        remoteShotFileIds: Object.keys(nextShotFileIds).length > 0 ? nextShotFileIds : undefined,
         shots: {
           ...curr.shots,
-          front: curr.shots.front ?? task.image_uri,
+          front: shouldKeepCurrFrontShot ? currFrontShot : task.image_uri,
         },
       };
     } else {
       const viewSpec = viewMode ? getViewModeSpec(viewMode) : null;
       const addedIdx = next.length;
+      const taskImageIsPublicHttps = isPublicHttpsMediaUrl(task.image_uri);
       next.push({
         id: `gw_${task.task_id}`,
         gatewayTaskId: task.task_id,
@@ -998,7 +1045,7 @@ export function mergeGatewayCharactersIntoIdentities(
         makeupLabel: modelId ? getIdentityModelMeta(modelId).label : '已建档',
         previewAsset: task.image_uri,
         shots: { front: task.image_uri },
-        remoteShots: { front: task.image_uri },
+        ...(taskImageIsPublicHttps ? { remoteShots: { front: task.image_uri.trim() } } : {}),
         ...(viewMode || modelId ? { sourceType: 'generated' as const } : {}),
         ...(viewMode ? { viewMode } : {}),
         ...(modelId ? { modelId } : {}),
@@ -1047,8 +1094,8 @@ export function buildIdentityFromCompletedTask(task: InfluencerTask): StreamerId
     makeupLabel: getIdentityModelMeta(modelId).label,
     previewAsset: task.image_uri,
     shots: { front: task.image_uri },
-    ...(typeof task.image_uri === 'string' && task.image_uri.startsWith('http')
-      ? { remoteShots: { front: task.image_uri } }
+    ...(typeof task.image_uri === 'string' && isPublicHttpsMediaUrl(task.image_uri)
+      ? { remoteShots: { front: task.image_uri.trim() } }
       : {}),
     ...(multiviewAsset ? { multiviewAsset } : {}),
     sourceType: 'generated',

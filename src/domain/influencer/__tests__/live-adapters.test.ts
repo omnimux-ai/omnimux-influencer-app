@@ -4,6 +4,7 @@ import { quoteVideoCredits } from '../pricing';
 import {
   DEFAULT_PRICING_CONFIG,
   areTaskListsEqual,
+  buildIdentityFromCompletedTask,
   buildStreamerCharacterSelection,
   extractGatewayImageModelPrices,
   extractGatewayPricing,
@@ -161,6 +162,55 @@ describe('live gateway domain adapters', () => {
     expect(merged[0].remoteShots?.front).toBe('https://cdn.example.com/upload-front.jpg');
     expect(merged[1].id).toBe('gw_c2');
     expect(merged[1].previewAsset).toBe('https://cdn.example.com/char-c2.png');
+  });
+
+  it('heals stale localhost remoteShots/shots during gateway character merge and drops non-public metadata', () => {
+    const publicUrl = 'https://api.example.cn/v1/tasks/c_heal/artifacts/image/content';
+    const local: StreamerIdentity[] = [
+      {
+        id: 'gw_c_heal',
+        gatewayTaskId: 'c_heal',
+        name: '旧缓存形象',
+        shotsCount: 1,
+        has360: false,
+        polishLevel: 'studio',
+        polishLabel: '云端形象',
+        makeupId: 'raw',
+        makeupLabel: '已建档',
+        previewAsset: publicUrl,
+        shots: { front: 'http://localhost:3000/v1/tasks/c_heal/artifacts/image/content' },
+        remoteShots: { front: 'http://localhost:3000/v1/tasks/c_heal/artifacts/image/content' },
+        remoteShotExpiresAt: { front: 1_900_000_000_000 },
+        remoteShotFileIds: { front: 'file_stale12345678' },
+        isDemo: false,
+      },
+    ];
+    const tasks: InfluencerTask[] = [
+      {
+        task_id: 'c_heal',
+        kind: 'character',
+        status: 'succeeded',
+        progress: 100,
+        title: '旧缓存形象',
+        image_uri: publicUrl,
+      },
+    ];
+    const merged = mergeGatewayCharactersIntoIdentities(local, tasks);
+    expect(merged[0]?.previewAsset).toBe(publicUrl);
+    expect(merged[0]?.shots.front).toBe(publicUrl);
+    expect(merged[0]?.remoteShots?.front).toBe(publicUrl);
+    expect(merged[0]?.remoteShotExpiresAt).toBeUndefined();
+    expect(merged[0]?.remoteShotFileIds).toBeUndefined();
+
+    const nonPublicTask: InfluencerTask = {
+      task_id: 'c_local_only',
+      kind: 'character',
+      status: 'succeeded',
+      progress: 100,
+      title: '本地地址任务',
+      image_uri: 'http://localhost:3000/v1/tasks/c_local_only/artifacts/image/content',
+    };
+    expect(buildIdentityFromCompletedTask(nonPublicTask)?.remoteShots).toBeUndefined();
   });
 
   it('extracts live pricing and group ratio with safe defaults', () => {

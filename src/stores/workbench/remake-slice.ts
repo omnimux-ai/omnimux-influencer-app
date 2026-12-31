@@ -10,7 +10,7 @@ import { normalizeGatewayTask, prependTaskToWorks, resolvePreferredVideoResoluti
 import { LOCAL_WORK_TASK_PREFIX, buildLocalImportedWorkTask, extractDirectVideoTitleFromUrl, isLocalImportedTask, resolveNextWorksFilterAfterImport, sanitizeImportedWorkTitle } from '@/domain/influencer/local-works';
 import { buildOptimisticTask, buildScopedLocalUploadCacheKey, buildScopedVideoSourceCacheKey, isOptimisticTask, mergeWorksWithOptimisticTasks } from '@/domain/influencer/optimistic-tasks';
 import { buildLinkImportTelemetryHeaders, buildSourceImportIdField, extractReportableRejectedUrl, mapClassifyErrorToTelemetryCode } from '@/domain/influencer/link-telemetry';
-import { isGatewayStaleReferenceImageError, isTemporaryGatewayUploadUrl, resolveReusableRemoteUrl } from '@/domain/influencer/remote-media-expiry';
+import { isGatewayStaleReferenceImageError, isHttpSchemeUrl, isTemporaryGatewayUploadUrl, resolveReusableRemoteUrl } from '@/domain/influencer/remote-media-expiry';
 import { collectProbeableFileIds, replaceStyleHistoryItemMedia, resolveAssetAvailability, resolveAssetFileId, resolveStyleHistoryEffectiveMedia, type GatewayFileStatusEntry } from '@/domain/influencer/asset-availability';
 import { checkLocalUriExists } from '@/services/storage/local-file-exists';
 import { DEFAULT_UPLOAD_CONCURRENCY, runWithConcurrencyLimit } from '@/domain/influencer/network-resilience';
@@ -1460,7 +1460,7 @@ export function createRemakeSlice(
         const token = activeToken as string;
         const hasLocalFallback =
           typeof input.uri === 'string' &&
-          !input.uri.startsWith('http') &&
+          !isHttpSchemeUrl(input.uri) &&
           !input.uri.startsWith('mock://');
         const reusableRemote = resolveReusableRemoteUrl({
           remoteUrl: input.remoteUrl,
@@ -2529,6 +2529,9 @@ export function createRemakeSlice(
                 if (index < 0) index = uploadedImgs.push(entry.resolvedUrl) - 1;
                 uploadedRefs.push({ item: entry.planItem, imageIndex: index + 1 });
               }
+            }
+            if (uploadedImgs.length === 0) {
+              throw new GatewayError(tActive('store.wb.subjectUploadFailed'));
             }
             const finalMotionPrompt = compileRemakePrompt(
               snapshotOverrides,
