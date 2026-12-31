@@ -30,6 +30,7 @@ import {
 } from '@/domain/influencer/app-billing';
 import {
   formatProfileUpdateError,
+  MAX_ACCOUNT_DISPLAY_NAME_LENGTH,
   normalizeAccountAvatarUrl,
   validateAccountDisplayName,
 } from '@/domain/influencer/account-profile';
@@ -380,7 +381,9 @@ async function completeNativeAuthSession(
     : me.quota;
   const nextAccountUsername = me.username.trim();
   const nextDisplayName = (me.display_name || '').trim();
-  const nextAvatarUrl = normalizeAccountAvatarUrl(me.avatar_url ?? outcome.user.avatar_url);
+  const nextAvatarUrl =
+    normalizeAccountAvatarUrl(me.avatar_url) ??
+    normalizeAccountAvatarUrl(outcome.user.avatar_url);
   set({
     isGuest: false,
     token: outcome.accessToken,
@@ -1632,7 +1635,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           validated.code === 'empty'
             ? 'me.editDisplayNameEmpty'
             : 'me.editDisplayNameTooLong',
-          { max: 20 },
+          { max: MAX_ACCOUNT_DISPLAY_NAME_LENGTH },
         ),
       };
     }
@@ -1662,10 +1665,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         typeof updated.username === 'string' && updated.username.trim()
           ? updated.username.trim()
           : get().accountUsername;
-      const nextAvatarUrl =
-        updated.avatar_url !== undefined
-          ? normalizeAccountAvatarUrl(updated.avatar_url)
-          : get().avatarUrl;
+      const parsedUpdatedAvatar = normalizeAccountAvatarUrl(updated.avatar_url);
+      const nextAvatarUrl = parsedUpdatedAvatar ?? get().avatarUrl;
       set({
         displayName: nextDisplayName,
         accountUsername: nextAccountUsername,

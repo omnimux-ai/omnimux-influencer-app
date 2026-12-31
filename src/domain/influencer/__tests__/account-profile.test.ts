@@ -36,10 +36,11 @@ describe('account profile rules and UI contracts', () => {
       ok: false,
       code: 'too_long',
     });
-    // Emoji counts as 1 Unicode code point (matching Go utf8.RuneCountInString).
-    expect(validateAccountDisplayName('✨'.repeat(MAX_ACCOUNT_DISPLAY_NAME_LENGTH))).toEqual({
+    // Surrogate-pair emoji counts as 1 Unicode code point (matching Go utf8.RuneCountInString).
+    expect('🌟'.length).toBe(2);
+    expect(validateAccountDisplayName('🌟'.repeat(MAX_ACCOUNT_DISPLAY_NAME_LENGTH))).toEqual({
       ok: true,
-      value: '✨'.repeat(MAX_ACCOUNT_DISPLAY_NAME_LENGTH),
+      value: '🌟'.repeat(MAX_ACCOUNT_DISPLAY_NAME_LENGTH),
     });
   });
 

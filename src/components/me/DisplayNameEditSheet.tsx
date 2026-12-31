@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
@@ -31,6 +31,8 @@ export function DisplayNameEditSheet({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [prevVisible, setPrevVisible] = useState(visible);
+  const savingRef = useRef(false);
+  const requestGenRef = useRef(0);
 
   if (prevVisible !== visible) {
     setPrevVisible(visible);
@@ -41,11 +43,16 @@ export function DisplayNameEditSheet({
     }
   }
 
+  useEffect(() => {
+    requestGenRef.current += 1;
+    savingRef.current = false;
+  }, [visible]);
+
   const normalizedCount = countDisplayNameChars(normalizeAccountDisplayNameInput(draft));
   const isOverLimit = normalizedCount > MAX_ACCOUNT_DISPLAY_NAME_LENGTH;
 
   const handleSave = async () => {
-    if (saving) return;
+    if (saving || savingRef.current) return;
     const validation = validateAccountDisplayName(draft);
     if (!validation.ok) {
       setError(
@@ -58,17 +65,23 @@ export function DisplayNameEditSheet({
       );
       return;
     }
+    const gen = ++requestGenRef.current;
+    savingRef.current = true;
     setSaving(true);
     setError(null);
     try {
       const result = await onSubmit(validation.value);
+      if (gen !== requestGenRef.current) return;
       if (!result.ok) {
         setError(result.error);
         return;
       }
       onClose();
     } finally {
-      setSaving(false);
+      if (gen === requestGenRef.current) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   };
 
