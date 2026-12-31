@@ -14,7 +14,8 @@ import { isDirectHttpMediaUrl, shouldAttachGatewayAuth } from '@/domain/influenc
 export const THUMBNAIL_MAX_CONCURRENCY = 2;
 export const THUMBNAIL_EXTRACT_TIMEOUT_MS = 12_000;
 export const THUMBNAIL_RETRY_TIMES_SEC: readonly number[] = [0, 0.1, 0.5];
-export const MAX_THUMBNAIL_CACHE = 24;
+export const MAX_THUMBNAIL_CACHE = 48;
+export const MAX_THUMBNAIL_ALIASES = 96;
 export const VIDEO_THUMB_DISK_DIR_NAME = 'starmiro-video-thumbs';
 export const VIDEO_THUMB_DISK_MAX_FILES = 120;
 const INITIAL_PROBE_DELAY_MS = 120;
@@ -52,6 +53,7 @@ const VALID_SCOPE_RE = /^(?:mock|guest|user_[a-zA-Z0-9_-]{1,64})$/;
 
 export const thumbnailCache = new Map<string, CachedThumbnailMedia>();
 const thumbnailDimensionCache = new Map<string, { width: number; height: number }>();
+const thumbnailUriAliasMap = new Map<string, string>();
 const failedThumbnailKeys = new Set<string>();
 const inFlightRequests = new Map<string, QueueEntry>();
 const pendingQueue: QueueEntry[] = [];
@@ -59,7 +61,21 @@ const persistingThumbs = new Set<VideoThumbnail>();
 const pendingPruneTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const POSTER_PRUNE_DEBOUNCE_MS = 2000;
 let activeWorkers = 0;
+let thumbnailExtractionPauseCount = 0;
 let enqueueOrder = 0;
+
+function setThumbnailAlias(aliasKey: string, targetKey: string): void {
+  if (!aliasKey || !targetKey || aliasKey === targetKey) return;
+  if (thumbnailUriAliasMap.has(aliasKey)) {
+    thumbnailUriAliasMap.delete(aliasKey);
+  } else if (thumbnailUriAliasMap.size >= MAX_THUMBNAIL_ALIASES) {
+    const oldest = thumbnailUriAliasMap.keys().next().value;
+    if (oldest !== undefined) {
+      thumbnailUriAliasMap.delete(oldest);
+    }
+  }
+  thumbnailUriAliasMap.set(aliasKey, targetKey);
+}
 
 function isNativeVideoThumbnail(value: unknown): value is VideoThumbnail {
   return (
@@ -179,12 +195,80 @@ export function cacheThumbnail(
 
 export function getCachedThumbnailResult(key: string): ThumbnailResult | null {
   if (!key) return null;
-  const cached = thumbnailCache.get(key);
+  let resolvedKey = key;
+  let cached = thumbnailCache.get(resolvedKey);
+  if (!cached) {
+    const aliasedKey = thumbnailUriAliasMap.get(key);
+    if (aliasedKey) {
+      resolvedKey = aliasedKey;
+      cached = thumbnailCache.get(resolvedKey);
+    }
+  }
   if (!cached) return null;
-  const dims = thumbnailDimensionCache.get(key);
+  const dims = thumbnailDimensionCache.get(resolvedKey);
   return {
     source: cached,
     ...(dims ? { width: dims.width, height: dims.height } : {}),
+  };
+}
+
+/**
+ * Resolves a cached video poster synchronously from RAM first, then disk JPEG cache on native.
+ * Intended for modal-open transitions (avoid calling inside FlatList scroll render paths).
+ */
+export function resolveCachedVideoPosterSync(params: {
+  cacheKey?: string | null;
+  uri?: string | null;
+  remoteUri?: string | null;
+  scope?: IdentityStorageScope | null;
+}): CachedThumbnailMedia | null {
+  const cleanCacheKey = params.cacheKey?.trim() || '';
+  const cleanUri = params.uri?.trim() || '';
+  const cleanRemoteUri = params.remoteUri?.trim() || '';
+  const candidates: string[] = [];
+  for (const key of [cleanCacheKey, cleanUri, cleanRemoteUri]) {
+    if (key && !candidates.includes(key)) {
+      candidates.push(key);
+    }
+  }
+  for (const key of candidates) {
+    const memHit = getCachedThumbnailResult(key);
+    if (memHit) {
+      return memHit.source;
+    }
+  }
+  if (Platform.OS === 'web') {
+    return null;
+  }
+  for (const key of candidates) {
+    const diskUri = readDiskPosterUri(key, params.scope);
+    if (diskUri) {
+      const diskSource = { uri: diskUri };
+      const primaryKey = cleanCacheKey || key;
+      cacheThumbnail(primaryKey, diskSource);
+      if (key !== primaryKey) setThumbnailAlias(key, primaryKey);
+      if (cleanUri && cleanUri !== primaryKey) setThumbnailAlias(cleanUri, primaryKey);
+      if (cleanRemoteUri && cleanRemoteUri !== primaryKey) setThumbnailAlias(cleanRemoteUri, primaryKey);
+      return diskSource;
+    }
+  }
+  return null;
+}
+
+/**
+ * Temporarily pauses queued background thumbnail extractions while a foreground video plays.
+ * RAM and disk cache hits continue resolving immediately. Returns an idempotent release function.
+ */
+export function acquireThumbnailExtractionPause(): () => void {
+  thumbnailExtractionPauseCount += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    thumbnailExtractionPauseCount = Math.max(0, thumbnailExtractionPauseCount - 1);
+    if (thumbnailExtractionPauseCount === 0) {
+      pumpQueue();
+    }
   };
 }
 
@@ -212,6 +296,7 @@ export function clearMemoryThumbnailCache(opts?: { dropDiskUris?: boolean }): vo
     }
     thumbnailCache.clear();
     thumbnailDimensionCache.clear();
+    thumbnailUriAliasMap.clear();
     for (const value of evicted) {
       releaseThumbnailIfUnused(value);
     }
@@ -551,7 +636,7 @@ async function executeThumbnailJob(entry: QueueEntry): Promise<ThumbnailResult |
 
   cacheThumbnail(cacheKey, thumb, { width, height });
   if (primaryUri !== cacheKey) {
-    cacheThumbnail(primaryUri, thumb, { width, height });
+    setThumbnailAlias(primaryUri, cacheKey);
   }
 
   // Persist JPEG poster asynchronously without blocking immediate UI render or releasing
@@ -563,7 +648,7 @@ async function executeThumbnailJob(entry: QueueEntry): Promise<ThumbnailResult |
       const diskSource = { uri: diskUri };
       cacheThumbnail(cacheKey, diskSource, { width, height }, { skipReleaseReplaced: true });
       if (primaryUri !== cacheKey) {
-        cacheThumbnail(primaryUri, diskSource, { width, height }, { skipReleaseReplaced: true });
+        setThumbnailAlias(primaryUri, cacheKey);
       }
     })
     .catch(() => null);
@@ -576,6 +661,7 @@ async function executeThumbnailJob(entry: QueueEntry): Promise<ThumbnailResult |
 }
 
 function pumpQueue(): void {
+  if (thumbnailExtractionPauseCount > 0) return;
   while (activeWorkers < THUMBNAIL_MAX_CONCURRENCY && pendingQueue.length > 0) {
     const ordered = selectThumbnailExtractionOrder(pendingQueue);
     const next = ordered[0];
@@ -625,7 +711,7 @@ export function requestVideoThumbnail(
       const diskSource = { uri: diskUri };
       cacheThumbnail(cacheKey, diskSource);
       if (primaryUri !== cacheKey) {
-        cacheThumbnail(primaryUri, diskSource);
+        setThumbnailAlias(primaryUri, cacheKey);
       }
       return Promise.resolve({ source: diskSource, diskUri });
     }

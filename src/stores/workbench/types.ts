@@ -521,7 +521,8 @@ export interface WorkbenchState {
     opts?: SubmitNavigationOptions,
   ) => Promise<CharacterDesignSubmitResult>;
   deleteWork: (taskId: string) => void;
-  touchWorkMediaCache: (taskId: string) => void;
+  touchWorkMediaCache: (taskId: string, opts?: { deferDownload?: boolean }) => void;
+  prewarmVisibleWorkVideos: (taskIds: readonly string[]) => void;
   releaseProtectedWorkCache: (taskId: string) => void;
   invalidateWorkMediaCache: (taskId: string, slot: WorkCacheSlot) => void;
   syncLiveTasks: (opts?: { fresh?: boolean; showLoading?: boolean; staleTimeMs?: number }) => Promise<void>;
@@ -674,6 +675,7 @@ export type WorksUpscaleSlice = Pick<
   | 'generateMultiViewForTask'
   | 'deleteWork'
   | 'touchWorkMediaCache'
+  | 'prewarmVisibleWorkVideos'
   | 'releaseProtectedWorkCache'
   | 'invalidateWorkMediaCache'
   | 'syncLiveTasks'

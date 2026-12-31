@@ -41,6 +41,7 @@ import { detectTaskLifecycleTransitions, pruneRecentlyCompletedMap } from '@/dom
 import { resolvePlayableTaskVideoUri, resolveRemoteTaskVideoUri, resolveVideoThumbnailCacheKey } from '@/domain/influencer/work-preview';
 import { canAutoDownloadHeavyWorkVideo } from '@/services/media/network-cost';
 import { prefetchVideoThumbnail } from '@/services/media/video-thumbnail-service';
+import { clearPrebufferedWorkVideos } from '@/services/media/work-video-prebuffer';
 import { cancelScheduledWorkMediaCacheManifest, deleteCachedWorkFiles, downloadWorkMediaToCache, flushScheduledWorkMediaCacheManifest, saveWorkMediaCacheManifest, scheduleSaveWorkMediaCacheManifest } from '@/services/storage/work-media-cache-storage';
 import { deletePersistedStyleReferenceFiles, persistStyleReferenceFile, savePersistedStyleReferenceHistory } from '@/services/storage/style-reference-history-storage';
 import { useAuthStore } from '../auth-store';
@@ -78,6 +79,8 @@ export const wbRuntime = {
   protectedPreviewTaskId: null as string | null,
   lastPersistedSnapshotKey: '',
   workCachePausedForBackground: false,
+  activePlaybackYieldTokens: new Set<string>(),
+  deferredPlaybackCacheTaskIds: new Set<string>(),
   styleHistorySaveTimer: null as ReturnType<typeof setTimeout> | null,
   styleHistorySaveScope: null as IdentityStorageScope | null,
   styleExtractRunSeq: 0,
@@ -696,15 +699,71 @@ export function abortActiveWorkCacheDownloads(): void {
   activeWorkCacheAbortControllers.clear();
 }
 
+export function isWorkCachePausedForPlayback(): boolean {
+  return wbRuntime.activePlaybackYieldTokens.size > 0;
+}
+
+export function deferWorkCacheTaskAfterPlayback(taskId: string): void {
+  if (!taskId) return;
+  wbRuntime.deferredPlaybackCacheTaskIds.add(taskId);
+}
+
+/**
+ * Suspends background full-file work media downloads while a foreground video plays,
+ * aborting active downloads immediately so bandwidth prioritizes first-frame startup.
+ * On the last release, deferred and queued downloads resume cleanly.
+ */
+export function acquireWorkCachePlaybackYield(
+  token: string,
+  opts?: { deferTaskId?: string | null },
+): () => void {
+  if (opts?.deferTaskId) {
+    wbRuntime.deferredPlaybackCacheTaskIds.add(opts.deferTaskId);
+  }
+  wbRuntime.activePlaybackYieldTokens.add(token);
+  if (wbRuntime.activePlaybackYieldTokens.size === 1) {
+    abortActiveWorkCacheDownloads();
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    wbRuntime.activePlaybackYieldTokens.delete(token);
+    if (wbRuntime.activePlaybackYieldTokens.size > 0 || wbRuntime.workCachePausedForBackground) {
+      return;
+    }
+    const deferredIds = new Set(wbRuntime.deferredPlaybackCacheTaskIds);
+    wbRuntime.deferredPlaybackCacheTaskIds.clear();
+    const auth = useAuthStore.getState();
+    const scope = getCurrentStorageScope();
+    if (auth.dataMode === 'live' && auth.token && isLiveAccountScope(scope)) {
+      enqueueAutoCacheWorks(
+        scope,
+        auth.token,
+        getStoreState().works,
+        deferredIds.size > 0
+          ? { priorityTaskIds: deferredIds, bypassCooldown: true }
+          : undefined,
+      );
+      if (wbRuntime.pendingWorkCacheQueue.length > 0) {
+        pumpWorkCacheWorkers(scope, auth.token);
+      }
+    }
+  };
+}
+
 export function pauseWorkCacheForBackground(): void {
   wbRuntime.workCachePausedForBackground = true;
   flushScheduledWorkMediaCacheManifest();
   flushDebouncedStyleHistorySave();
   abortActiveWorkCacheDownloads();
+  clearPrebufferedWorkVideos();
 }
 
 export function resumeWorkCacheFromBackground(): void {
   wbRuntime.workCachePausedForBackground = false;
+  if (isWorkCachePausedForPlayback()) return;
   const auth = useAuthStore.getState();
   const scope = getCurrentStorageScope();
   if (auth.dataMode === 'live' && auth.token && isLiveAccountScope(scope)) {
@@ -715,10 +774,13 @@ export function resumeWorkCacheFromBackground(): void {
 export function resetWorkCacheRuntimeState(prevScope?: IdentityStorageScope | null): void {
   wbRuntime.workCacheEpoch += 1;
   wbRuntime.pendingWorkCacheQueue = [];
+  wbRuntime.activePlaybackYieldTokens.clear();
+  wbRuntime.deferredPlaybackCacheTaskIds.clear();
   failedWorkCacheCooldown.clear();
   wbRuntime.protectedPreviewTaskId = null;
   wbRuntime.lastPersistedSnapshotKey = '';
   abortActiveWorkCacheDownloads();
+  clearPrebufferedWorkVideos();
   cancelDebouncedStyleHistorySave();
   if (prevScope && isLiveAccountScope(prevScope)) {
     cancelScheduledWorkMediaCacheManifest(prevScope);
@@ -731,66 +793,14 @@ export function clearWorkCacheFailureCooldown(scope: AccountStorageScope, taskId
   failedWorkCacheCooldown.delete(`${scope}:${taskId}:multiview`);
 }
 
-export function enqueueAutoCacheWorks(
-  scope: IdentityStorageScope | null,
-  token: string | null,
-  tasks: readonly InfluencerTask[],
-  opts?: { priorityTaskIds?: ReadonlySet<string>; bypassCooldown?: boolean },
-): void {
-  if (Platform.OS === 'web' || !token || !isLiveAccountScope(scope)) {
+function pumpWorkCacheWorkers(scope: AccountStorageScope, token: string): void {
+  if (
+    wbRuntime.workCachePausedForBackground ||
+    isWorkCachePausedForPlayback() ||
+    wbRuntime.pendingWorkCacheQueue.length === 0
+  ) {
     return;
   }
-  const hasPriority = Boolean(opts?.priorityTaskIds && opts.priorityTaskIds.size > 0);
-  if (wbRuntime.workCachePausedForBackground || (AppState.currentState && AppState.currentState !== 'active')) {
-    if (!hasPriority) {
-      return;
-    }
-  }
-
-  const jobs = selectPendingWorkCacheJobs(
-    tasks,
-    getStoreState().workMediaCacheEntries,
-    {
-      maxAutoVideos: WORK_MEDIA_CACHE_AUTO_VIDEO_LIMIT,
-      allowAutoVideo: canAutoDownloadHeavyWorkVideo(),
-      maxBytes: WORK_MEDIA_CACHE_MAX_BYTES,
-      priorityTaskIds: opts?.priorityTaskIds,
-    },
-  );
-  if (jobs.length === 0) {
-    return;
-  }
-
-  const now = Date.now();
-  let changed = false;
-
-  for (const job of jobs) {
-    const cooldownKey = `${scope}:${job.taskId}:${job.slot}`;
-    const cooldownUntil = failedWorkCacheCooldown.get(cooldownKey);
-    if (!opts?.bypassCooldown && cooldownUntil !== undefined && cooldownUntil > now) {
-      continue;
-    }
-
-    const existingIdx = wbRuntime.pendingWorkCacheQueue.findIndex(
-      (q) => q.taskId === job.taskId && q.slot === job.slot,
-    );
-    if (existingIdx >= 0) {
-      if (job.priority > wbRuntime.pendingWorkCacheQueue[existingIdx].priority) {
-        wbRuntime.pendingWorkCacheQueue[existingIdx] = job;
-        changed = true;
-      }
-      continue;
-    }
-
-    wbRuntime.pendingWorkCacheQueue.push(job);
-    changed = true;
-  }
-
-  if (!changed && wbRuntime.activeWorkCacheWorkers >= WORK_MEDIA_CACHE_CONCURRENCY) {
-    return;
-  }
-
-  wbRuntime.pendingWorkCacheQueue.sort((a, b) => b.priority - a.priority);
 
   const epoch = wbRuntime.workCacheEpoch;
   const pumpWorker = async () => {
@@ -799,7 +809,8 @@ export function enqueueAutoCacheWorks(
         if (
           epoch !== wbRuntime.workCacheEpoch ||
           getCurrentStorageScope() !== scope ||
-          wbRuntime.workCachePausedForBackground
+          wbRuntime.workCachePausedForBackground ||
+          isWorkCachePausedForPlayback()
         ) {
           return;
         }
@@ -827,6 +838,16 @@ export function enqueueAutoCacheWorks(
         }
 
         if (!record) {
+          if (controller.signal.aborted && isWorkCachePausedForPlayback()) {
+            const exists = wbRuntime.pendingWorkCacheQueue.some(
+              (q) => q.taskId === nextJob.taskId && q.slot === nextJob.slot,
+            );
+            if (!exists) {
+              wbRuntime.pendingWorkCacheQueue.push(nextJob);
+              wbRuntime.pendingWorkCacheQueue.sort((a, b) => b.priority - a.priority);
+            }
+            return;
+          }
           if (!controller.signal.aborted) {
             failedWorkCacheCooldown.set(
               `${scope}:${nextJob.taskId}:${nextJob.slot}`,
@@ -902,6 +923,7 @@ export function enqueueAutoCacheWorks(
       wbRuntime.activeWorkCacheWorkers = Math.max(0, wbRuntime.activeWorkCacheWorkers - 1);
       if (
         !wbRuntime.workCachePausedForBackground &&
+        !isWorkCachePausedForPlayback() &&
         wbRuntime.pendingWorkCacheQueue.length > 0 &&
         wbRuntime.activeWorkCacheWorkers < WORK_MEDIA_CACHE_CONCURRENCY &&
         epoch === wbRuntime.workCacheEpoch &&
@@ -920,6 +942,86 @@ export function enqueueAutoCacheWorks(
     wbRuntime.activeWorkCacheWorkers += 1;
     void pumpWorker();
   }
+}
+
+export function enqueueAutoCacheWorks(
+  scope: IdentityStorageScope | null,
+  token: string | null,
+  tasks: readonly InfluencerTask[],
+  opts?: {
+    priorityTaskIds?: ReadonlySet<string>;
+    viewportVideoTaskIds?: ReadonlySet<string>;
+    bypassCooldown?: boolean;
+  },
+): void {
+  if (Platform.OS === 'web' || !token || !isLiveAccountScope(scope)) {
+    return;
+  }
+  const hasPriority = Boolean(opts?.priorityTaskIds && opts.priorityTaskIds.size > 0);
+  if (wbRuntime.workCachePausedForBackground || (AppState.currentState && AppState.currentState !== 'active')) {
+    if (!hasPriority) {
+      return;
+    }
+  }
+
+  const jobs = selectPendingWorkCacheJobs(
+    tasks,
+    getStoreState().workMediaCacheEntries,
+    {
+      maxAutoVideos: WORK_MEDIA_CACHE_AUTO_VIDEO_LIMIT,
+      allowAutoVideo: canAutoDownloadHeavyWorkVideo(),
+      maxBytes: WORK_MEDIA_CACHE_MAX_BYTES,
+      priorityTaskIds: opts?.priorityTaskIds,
+      viewportVideoTaskIds: opts?.viewportVideoTaskIds,
+    },
+  );
+  if (jobs.length === 0) {
+    return;
+  }
+
+  const now = Date.now();
+  let changed = false;
+
+  for (const job of jobs) {
+    const cooldownKey = `${scope}:${job.taskId}:${job.slot}`;
+    const cooldownUntil = failedWorkCacheCooldown.get(cooldownKey);
+    if (!opts?.bypassCooldown && cooldownUntil !== undefined && cooldownUntil > now) {
+      continue;
+    }
+
+    const existingIdx = wbRuntime.pendingWorkCacheQueue.findIndex(
+      (q) => q.taskId === job.taskId && q.slot === job.slot,
+    );
+    if (existingIdx >= 0) {
+      if (job.priority > wbRuntime.pendingWorkCacheQueue[existingIdx].priority) {
+        wbRuntime.pendingWorkCacheQueue[existingIdx] = job;
+        changed = true;
+      }
+      continue;
+    }
+
+    wbRuntime.pendingWorkCacheQueue.push(job);
+    changed = true;
+  }
+
+  if (isWorkCachePausedForPlayback()) {
+    if (opts?.priorityTaskIds) {
+      for (const taskId of opts.priorityTaskIds) {
+        wbRuntime.deferredPlaybackCacheTaskIds.add(taskId);
+      }
+    }
+    if (changed) {
+      wbRuntime.pendingWorkCacheQueue.sort((a, b) => b.priority - a.priority);
+    }
+    return;
+  }
+
+  if (!changed && wbRuntime.activeWorkCacheWorkers >= WORK_MEDIA_CACHE_CONCURRENCY) {
+    return;
+  }
+
+  wbRuntime.pendingWorkCacheQueue.sort((a, b) => b.priority - a.priority);
+  pumpWorkCacheWorkers(scope, token);
 }
 
 export function makeHexToken(): string {

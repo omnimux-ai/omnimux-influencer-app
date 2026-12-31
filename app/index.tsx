@@ -109,6 +109,8 @@ import { clearFailedThumbnailMemory } from '@/services/media/video-thumbnail-ser
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { localizeTaskTitle, localizeTemplateTitle } from '@/domain/influencer/mock-catalog-en';
 import { useLocale, useT } from '@/i18n';
+import { getPrefetchNetworkMode } from '@/services/media/network-cost';
+import { prebufferWorkVideo } from '@/services/media/work-video-prebuffer';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -1453,6 +1455,21 @@ export default function HomeScreen() {
                                     title: localizeTaskTitle(item.title, locale),
                                   })
                             }
+                            onPressIn={() => {
+                              if (
+                                Platform.OS !== 'web' &&
+                                media.videoPreviewUri &&
+                                !media.videoPreviewUri.startsWith('file://')
+                              ) {
+                                prebufferWorkVideo({
+                                  uri: media.videoPreviewUri,
+                                  authToken: token,
+                                  cacheKey: thumbCacheKey,
+                                  scope: storageScope,
+                                  networkMode: getPrefetchNetworkMode(),
+                                });
+                              }
+                            }}
                             onPress={() => {
                               if (isJustCompleted) {
                                 useWorkbenchStore.getState().acknowledgeCompletedTask(item.task_id);
@@ -1771,6 +1788,11 @@ export default function HomeScreen() {
       {workPreviewOpened || previewWork !== null ? (
         <WorkPreviewModal
           task={previewWork}
+          tasks={recentWorks}
+          onSelectTask={(nextId) => {
+            useWorkbenchStore.getState().acknowledgeCompletedTask(nextId);
+            setPreviewWorkId(nextId);
+          }}
           onClose={() => setPreviewWorkId(null)}
           navigateToWorksOnSubmit
         />

@@ -23,10 +23,13 @@ import {
   getVideoUpscaleModelLabel,
   getVideoUpscaleSceneLabel,
   getVideoUpscaleStyleLabel,
+  isVideoTaskKind,
   resolveActiveImageUpscaleModel,
   resolveActiveVideoUpscaleModel,
   validateUpscaleImageCandidate,
 } from '@/domain/influencer/upscale';
+import { WORKS_VIEWPORT_WIFI_VIDEO_CACHE_LIMIT } from '@/domain/influencer/works-video-prewarm';
+import { canAutoDownloadHeavyWorkVideo } from '@/services/media/network-cost';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
 import { saveHiddenWorkIds } from '@/services/storage/hidden-works-storage';
 import { deletePersistedLocalWorkFiles, savePersistedLocalWorks } from '@/services/storage/local-works-storage';
@@ -54,7 +57,9 @@ import {
   reconcileLiveTaskPages,
   buildSnapshotSignature,
   clearWorkCacheFailureCooldown,
+  deferWorkCacheTaskAfterPlayback,
   enqueueAutoCacheWorks,
+  isWorkCachePausedForPlayback,
   makeHexToken,
   uploadUpscaleLocalImageToGateway,
   uploadLocalVideoToGateway,
@@ -890,7 +895,7 @@ export function createWorksUpscaleSlice(
     useToastStore.getState().show('已删除作品', 'success');
   },
 
-  touchWorkMediaCache(taskId) {
+  touchWorkMediaCache(taskId, opts) {
     wbRuntime.protectedPreviewTaskId = taskId;
     const task = get().works.find((w) => w.task_id === taskId);
     if (!task || isLocalImportedTask(task) || task.status !== 'succeeded') {
@@ -928,6 +933,18 @@ export function createWorksUpscaleSlice(
       });
     }
 
+    const hasCachedVideo =
+      typeof task.cached_video_uri === 'string' &&
+      task.cached_video_uri.trim().startsWith('file://');
+    if (
+      (opts?.deferDownload || isWorkCachePausedForPlayback()) &&
+      isVideoTaskKind(task.kind) &&
+      !hasCachedVideo
+    ) {
+      deferWorkCacheTaskAfterPlayback(taskId);
+      return;
+    }
+
     const auth = useAuthStore.getState();
     if (auth.dataMode === 'live' && auth.token) {
       enqueueAutoCacheWorks(scope, auth.token, [task], {
@@ -935,6 +952,35 @@ export function createWorksUpscaleSlice(
         bypassCooldown: true,
       });
     }
+  },
+
+  prewarmVisibleWorkVideos(taskIds) {
+    if (taskIds.length === 0 || isWorkCachePausedForPlayback()) {
+      return;
+    }
+    const auth = useAuthStore.getState();
+    const scope = getCurrentStorageScope();
+    if (
+      auth.dataMode !== 'live' ||
+      auth.isGuest ||
+      !auth.token ||
+      !isLiveAccountScope(scope) ||
+      !canAutoDownloadHeavyWorkVideo()
+    ) {
+      return;
+    }
+    const uniqueIds: string[] = [];
+    const seen = new Set<string>();
+    for (const id of taskIds) {
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      uniqueIds.push(id);
+      if (uniqueIds.length >= WORKS_VIEWPORT_WIFI_VIDEO_CACHE_LIMIT) break;
+    }
+    if (uniqueIds.length === 0) return;
+    enqueueAutoCacheWorks(scope, auth.token, get().works, {
+      viewportVideoTaskIds: new Set(uniqueIds),
+    });
   },
 
   releaseProtectedWorkCache(taskId) {
