@@ -1,0 +1,82 @@
+name: Publication policy
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Open pull request number to recheck
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+
+concurrency:
+  group: publication-policy-${{ github.event.pull_request.number || inputs.pull_request }}
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    name: Evaluate publication rules
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: publication-policy
+      deployment: false
+    steps:
+      # Only base-branch tooling runs here. Never check out or build the contribution.
+      - name: Check out trusted scanner
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Bind check to current contribution
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          target="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq 'select(.state == "open" and .base.ref == "main") | .head.sha')"
+          [[ "$target" =~ ^[0-9a-f]{40}$ ]]
+          id="$(gh api "repos/$GITHUB_REPOSITORY/check-runs" -f name='Publication policy' -f head_sha="$target" -f status=in_progress --jq .id)"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "head=$target" >> "$GITHUB_OUTPUT"
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Read contribution as data
+        env:
+          PR_NUMBER: ${{ steps.target.outputs.number }}
+          SCAN_HEAD: ${{ steps.target.outputs.head }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet --no-tags --no-recurse-submodules origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$SCAN_HEAD"
+
+      - name: Check private terms
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCAN_BASE: ${{ github.sha }}
+          PUBLICATION_POLICY: ${{ secrets.PUBLICATION_POLICY }}
+          PR_NUMBER: ${{ steps.target.outputs.number }}
+          SCAN_HEAD: ${{ steps.target.outputs.head }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | node scripts/ops/check-publication.mjs
+
+      - name: Publish result without matched text
+        if: always() && steps.target.outputs.id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_ID: ${{ steps.target.outputs.id }}
+          RESULT: ${{ job.status == 'success' && 'success' || 'failure' }}
+        run: gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/check-runs/$CHECK_ID" -f status=completed -f conclusion="$RESULT"

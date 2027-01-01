@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -174,12 +175,18 @@ test('checkPublicBoundaryContent and repo-hygiene block private ops refs, home p
   const safePath = ['', 'Users', 'example', 'demo.md'].join('/');
   assert.deepEqual(checkPublicBoundaryContent(`Example ${safePath} and clean docs`, 'README.md'), []);
 
-  const opsRef = ['omnimux', 'ops'].join('-');
+  const opsRef = 'quartz-demo-operations';
   const realHome = ['', 'Users', 'operator1', 'repo'].join('/');
   const signing = `Developer ID Application: Test Dev (${['XYZ', '9876543'].join('')})`;
-  const kc = ['omnimux', 'production', 'admin_password'].join('/');
-  const reseller = ['api', 'mart'].join('');
+  const kc = ['quartz-demo', 'production', 'fixture-account'].join('/');
+  const reseller = 'Violet+Orchard';
   const margin = '30% approved ' + 'margin';
+  const policy = {
+    repositories: [opsRef],
+    suppliers: [reseller],
+    operationsPaths: ['ops/quartz-demo-ledger.json'],
+    servicePrefixes: ['violet-orchard-fixture-'],
+  };
 
   const sampleCases = [
     ['public-boundary-private-ops-ref', `Synced with ${opsRef}`],
@@ -191,7 +198,7 @@ test('checkPublicBoundaryContent and repo-hygiene block private ops refs, home p
   ];
 
   for (const [rule, line] of sampleCases) {
-    const problems = checkPublicBoundaryContent(line, 'docs/guide.md');
+    const problems = checkPublicBoundaryContent(line, 'docs/guide.md', policy);
     assert.ok(problems.some((p) => p.rule === rule), `expected ${rule}, got ${JSON.stringify(problems)}`);
   }
 
@@ -201,14 +208,17 @@ test('checkPublicBoundaryContent and repo-hygiene block private ops refs, home p
 
   const repo = initTempRepo();
   try {
-    writeFileSync(join(repo, 'README.md'), `Synced with ${opsRef}\n`);
-    git(repo, 'add', 'README.md');
-    const stagedRes = checkRepoHygiene({ cwd: repo, staged: true });
+    const previouslyExempt = 'scripts/ops/repo-hygiene.test.mjs';
+    mkdirSync(join(repo, 'scripts', 'ops'), { recursive: true });
+    writeFileSync(join(repo, previouslyExempt), `Synced with ${opsRef}\n`);
+    git(repo, 'add', previouslyExempt);
+
+    const stagedRes = checkRepoHygiene({ cwd: repo, staged: true, policy });
     assert.equal(stagedRes.ok, false);
     assert.ok(stagedRes.problems.some((p) => p.rule === 'public-boundary-private-ops-ref'));
 
     git(repo, 'commit', '-m', 'boundary violation');
-    const trackedRes = checkRepoHygiene({ cwd: repo, staged: false });
+    const trackedRes = checkRepoHygiene({ cwd: repo, staged: false, policy });
     assert.equal(trackedRes.ok, false);
     assert.ok(trackedRes.problems.some((p) => p.rule === 'public-boundary-private-ops-ref'));
   } finally {
@@ -245,4 +255,46 @@ test('eslint enforces src/domain/ purity boundary while allowing type-only @/con
     const output = `${res.stdout}\n${res.stderr}`;
     assert.match(output, /@typescript-eslint\/no-restricted-imports/, `unexpected error output:\n${output}`);
   }
+});
+
+test('repo-hygiene reports the rule and line without printing configuration or matched content', (t) => {
+  const repo = initTempRepo();
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const setPolicy = (name) => git(repo, 'config', '--local', 'publication.policyFile', name);
+  const file = 'synthetic-policy-marker.json';
+  const check = () => spawnSync(process.execPath, [HYGIENE_CLI, '--staged', '--cwd', repo], { encoding: 'utf8' });
+  const repoMarker = 'quartz-demo-operations';
+  writeFileSync(join(repo, file), JSON.stringify({
+    repositories: [repoMarker],
+    suppliers: ['Violet+Orchard'],
+    operationsPaths: ['ops/quartz-demo-ledger.json'],
+    servicePrefixes: ['violet-orchard-fixture-'],
+  }));
+  setPolicy(file);
+  writeFileSync(join(repo, `${repoMarker}.md`), `Notes\n${repoMarker}\n`);
+  git(repo, 'add', `${repoMarker}.md`);
+  const denied = check();
+  assert.equal(denied.status, 1);
+  assert.match(denied.stderr, /public-boundary-private-ops-ref: repository file line 2/);
+  assert.ok(!denied.stderr.includes(repoMarker));
+  assert.ok(!denied.stderr.includes(file));
+
+  setPolicy('fixture-policy-does-not-exist.json');
+  const unreadable = check();
+  assert.equal(unreadable.status, 1);
+  assert.match(unreadable.stderr, /Could not read the configured publication policy file/);
+  assert.ok(!unreadable.stderr.includes('fixture-policy-does-not-exist'));
+});
+
+test('registry diagnostics omit matching addresses and invalid lockfile input', () => {
+  const inputMarker = 'fixture-registry-input';
+  const registry = `https://${inputMarker}.example`;
+  const config = ['[install]', `registry = "${registry}"`].join('\n');
+  const badBunfig = checkBunfigContent(config);
+  const badLock = checkBunLockContent(inputMarker);
+  const badResolution = checkBunLockContent(JSON.stringify({ packages: { test: ['test@1.0.0', registry] } }));
+  assert.ok(badBunfig.some((problem) => problem.rule === 'bunfig-registry-override'));
+  assert.ok(badLock.some((problem) => problem.rule === 'bunlock-invalid-jsonc'));
+  assert.ok(badResolution.some((problem) => problem.rule === 'bunlock-unofficial-registry'));
+  assert.ok(!JSON.stringify([badBunfig, badLock, badResolution]).includes(inputMarker));
 });

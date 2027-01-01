@@ -9,11 +9,13 @@
  * Usage:
  *   node scripts/ops/repo-hygiene.mjs [--staged] [--cwd <dir>]
  */
+import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatDiagnostics } from './diagnostics.mjs';
+import { PublicationPolicyError, findPublicationProblems, loadLocalPublicationPolicy } from './public-boundary.mjs';
 
 export const MAX_BINARY_BYTES = 300 * 1024;
 export const ALLOWED_BINARY_PREFIXES = ['assets/'];
@@ -209,29 +211,40 @@ function stripTomlComments(text) {
   return out;
 }
 
+function lineNumber(text, index) {
+  return text.slice(0, index).split('\n').length;
+}
+
+function tomlLineNumber(text, match) {
+  const firstLine = match[0].startsWith('\r\n') ? 2 : match[0].startsWith('\n') ? 1 : 0;
+  return lineNumber(text, match.index + firstLine);
+}
+
 export function checkBunfigContent(content, filePath = 'bunfig.toml') {
   const problems = [];
   const stripped = stripTomlComments(String(content));
 
-  const registryAssign = /(?:^|\r?\n)[ \t]*((?:[A-Za-z0-9_-]+\.)*registry)[ \t]*=[ \t]*([^\r\n]+)/g;
+  const registryAssign = /(?:^|\r?\n)[ \t]*(?:(?:[A-Za-z0-9_-]+\.)*registry)[ \t]*=[ \t]*[^\r\n]+/g;
   for (const match of stripped.matchAll(registryAssign)) {
     problems.push({
       rule: 'bunfig-registry-override',
       path: filePath,
-      observed: `${match[1]} = ${match[2].trim()}`,
+      line: tomlLineNumber(stripped, match),
+      observed: '<redacted>',
       constraint: 'Repository bunfig.toml must not define npm registry overrides.',
-      fix: `Remove '${match[1]}' from ${filePath}; configure personal registry mirrors in ~/.bunfig.toml instead.`,
+      fix: 'Remove the registry override. Configure personal registry mirrors in ~/.bunfig.toml.',
     });
   }
 
-  const scopesSection = /(?:^|\r?\n)[ \t]*(\[install\.scopes(?:\.[^\]\r\n]*)?\])/g;
+  const scopesSection = /(?:^|\r?\n)[ \t]*\[install\.scopes(?:\.[^\]\r\n]*)?\]/g;
   for (const match of stripped.matchAll(scopesSection)) {
     problems.push({
       rule: 'bunfig-scopes-override',
       path: filePath,
-      observed: match[1],
+      line: tomlLineNumber(stripped, match),
+      observed: '<redacted>',
       constraint: 'Repository bunfig.toml must not configure [install.scopes] registries.',
-      fix: `Remove ${match[1]} from ${filePath}; move scoped registry settings to user-level ~/.bunfig.toml.`,
+      fix: 'Remove scoped registry settings and configure them in user-level ~/.bunfig.toml.',
     });
   }
 
@@ -242,9 +255,10 @@ export function checkBunfigContent(content, filePath = 'bunfig.toml') {
       problems.push({
         rule: 'bunfig-unofficial-url',
         path: filePath,
-        observed: url,
-        constraint: `Any registry URL in ${filePath} must start with ${OFFICIAL_NPM_REGISTRY}.`,
-        fix: `Remove non-official URL '${url}' from ${filePath} or move personal mirror configuration to ~/.bunfig.toml.`,
+        line: lineNumber(stripped, match.index),
+        observed: '<redacted>',
+        constraint: `Registry URLs must start with ${OFFICIAL_NPM_REGISTRY}.`,
+        fix: 'Remove the non-official URL or configure the mirror in ~/.bunfig.toml.',
       });
     }
   }
@@ -257,13 +271,13 @@ export function checkBunLockContent(content, filePath = 'bun.lock') {
   let lock;
   try {
     lock = parseJsonc(content);
-  } catch (error) {
+  } catch {
     problems.push({
       rule: 'bunlock-invalid-jsonc',
       path: filePath,
-      observed: error instanceof Error ? error.message : String(error),
-      constraint: `${filePath} must be valid JSONC.`,
-      fix: `Regenerate ${filePath} cleanly with 'bun install' using the official npm registry.`,
+      observed: '<redacted>',
+      constraint: 'The lockfile must be valid JSONC.',
+      fix: "Regenerate the lockfile with 'bun install' using the official npm registry.",
     });
     return problems;
   }
@@ -273,8 +287,8 @@ export function checkBunLockContent(content, filePath = 'bun.lock') {
       rule: 'bunlock-invalid-structure',
       path: filePath,
       observed: Array.isArray(lock) ? 'array' : typeof lock,
-      constraint: `${filePath} root must be a JSON object.`,
-      fix: `Regenerate ${filePath} cleanly with 'bun install'.`,
+      constraint: 'The lockfile root must be a JSON object.',
+      fix: "Regenerate the lockfile with 'bun install'.",
     });
     return problems;
   }
@@ -284,20 +298,20 @@ export function checkBunLockContent(content, filePath = 'bun.lock') {
       rule: 'bunlock-invalid-packages',
       path: filePath,
       observed: Array.isArray(lock.packages) ? 'array' : typeof lock.packages,
-      constraint: `${filePath} 'packages' field must be an object map.`,
-      fix: `Regenerate ${filePath} cleanly with 'bun install'.`,
+      constraint: "The lockfile 'packages' field must be an object map.",
+      fix: "Regenerate the lockfile with 'bun install'.",
     });
     return problems;
   }
 
-  for (const [pkgKey, entry] of Object.entries(lock.packages ?? {})) {
+  for (const entry of Object.values(lock.packages ?? {})) {
     if (!Array.isArray(entry) || typeof entry[1] !== 'string') continue;
     const url = entry[1].trim();
     if (url !== '' && !url.startsWith(OFFICIAL_NPM_REGISTRY)) {
       problems.push({
         rule: 'bunlock-unofficial-registry',
         path: filePath,
-        observed: `${pkgKey} -> ${url}`,
+        observed: '<redacted>',
         constraint: `Package resolution URLs in ${filePath} must be empty (default official registry) or start with ${OFFICIAL_NPM_REGISTRY}.`,
         fix: `Re-lock dependencies against ${OFFICIAL_NPM_REGISTRY} without mirror overrides and re-run 'bun install'.`,
       });
@@ -326,128 +340,22 @@ function readHeadBytes(fullPath) {
   }
 }
 
-const SELF_BOUNDARY_EXEMPT_FILES = new Set([
-  'scripts/ops/repo-hygiene.mjs',
-  'scripts/ops/repo-hygiene.test.mjs',
-  'scripts/ops/check-pr-body.mjs',
-  'scripts/ops/check-pr-body.test.mjs',
-]);
-
 const TEST_FILE_EXT_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
-const SYNTHETIC_HOME_USERS = new Set([
-  'alice',
-  'demo',
-  'dev',
-  'dsh',
-  'example',
-  'local',
-  'me',
-  'omnimux',
-  'someone',
-  'test',
-  'tester',
-  'user',
-  'yourname',
-  'yourusername',
-]);
-const SYNTHETIC_TEAM_IDS = new Set(['EXAMPLE123', 'TEAM123456', 'TEAMID1234', 'ABC1234567']);
-const HOME_PATH_RE =
-  /(?<![\w./\\-])(?:file:\/\/)?(?:\/(?:Users|home)\/|[A-Za-z]:[\\/]+Users[\\/]+)([A-Za-z0-9_][\w.@%+\-]*)(?=[\\/'\"\s)]|$)/g;
-const APPLE_SIGNING_ID_RE =
-  /(?:Developer ID Application:\s*[^\n"']*?|CSC_NAME\s*[:=]\s*['"][^$'"]+)\(([A-Z0-9]{10})\)/g;
 
-const PUBLIC_BOUNDARY_RULES = [
-  {
-    rule: 'public-boundary-private-ops-ref',
-    regex:
-      /omnimux-ops|railway-verify=[0-9a-f]{32,}|\/Volumes\/[^/\s]+\/[^/\s]+\/backups\//i,
-    constraint: 'Public repositories must not reference private ops repositories, backup paths, or origin host internals.',
-    fix: 'Remove the private ops or internal infrastructure reference and keep operational material in the private ops repository.',
-  },
-  {
-    rule: 'public-boundary-production-keychain',
-    regex: /omnimux\/(?:production|staging)\/[A-Za-z0-9_.-]+|cloudflare\/omnimux-[A-Za-z0-9_.-]+|omnimux-cloudflare-[A-Za-z0-9_.-]+/,
-    constraint: 'Public repositories must not disclose production Keychain service names.',
-    fix: 'Remove the production Keychain service identifier from public files.',
-  },
-  {
-    rule: 'public-boundary-reseller-or-ops-path',
-    regex:
-      /\b(?:pidoi|weijinapi|weijin|apikeyfun|evolink|apimart|goeasyapi|runninghub|tikhub|geelark|tokens-flow|muse2api)\b|scripts\/ops\/(?:config-baseline|pricing-ledger|model-audit-ledger)/i,
-    constraint: 'Public repositories must not disclose upstream reseller names or private ops ledger paths.',
-    fix: 'Replace reseller/ops-path names with neutral public contract identifiers.',
-  },
-  {
-    rule: 'public-boundary-margin-or-cost',
-    regex: /\b\d+%\s*(?:approved\s+)?margin\b|margin\s+pricing|毛利率?\s*[:：]?\s*\d+%|上游参考成本|上游成本\s*[:：=]?\s*[$¥￥]?\s*\d+|采购底价/i,
-    constraint: 'Public repositories must not disclose commercial margins or upstream unit costs.',
-    fix: 'Remove commercial margin and upstream cost figures from public content.',
-  },
-];
-
-export function checkPublicBoundaryContent(content, filePath = 'unknown') {
-  if (SELF_BOUNDARY_EXEMPT_FILES.has(filePath)) return [];
-  const problems = [];
-  const lines = String(content).split('\n');
-  const isTest = TEST_FILE_EXT_RE.test(filePath);
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const lineLabel = `${filePath}:${i + 1}`;
-
-    HOME_PATH_RE.lastIndex = 0;
-    for (const match of line.matchAll(HOME_PATH_RE)) {
-      const user = match[1].toLowerCase();
-      if (isTest && SYNTHETIC_HOME_USERS.has(user)) continue;
-      if (SYNTHETIC_HOME_USERS.has(user)) continue;
-      problems.push({
-        rule: 'public-boundary-home-path',
-        path: lineLabel,
-        observed: '<redacted-home-path>',
-        constraint: 'Public repositories must not contain real operator home directory paths.',
-        fix: `Replace the local home path in '${filePath}' with a relative or placeholder path.`,
-      });
-      break;
-    }
-
-    APPLE_SIGNING_ID_RE.lastIndex = 0;
-    for (const match of line.matchAll(APPLE_SIGNING_ID_RE)) {
-      if (isTest && SYNTHETIC_TEAM_IDS.has(match[1])) continue;
-      problems.push({
-        rule: 'public-boundary-apple-signing',
-        path: lineLabel,
-        observed: '<redacted-signing-identity>',
-        constraint: 'Public repositories must not hardcode Apple Developer signing identities or Team IDs.',
-        fix: `Inject signing identity via environment variables or Keychain rather than committing it in '${filePath}'.`,
-      });
-      break;
-    }
-
-    for (const spec of PUBLIC_BOUNDARY_RULES) {
-      const hit = line.match(spec.regex);
-      if (hit) {
-        problems.push({
-          rule: spec.rule,
-          path: lineLabel,
-          observed: hit[0],
-          constraint: spec.constraint,
-          fix: spec.fix,
-        });
-      }
-    }
-  }
-
-  return problems;
+export function checkPublicBoundaryContent(content, filePath = 'unknown', policy) {
+  return findPublicationProblems(content, { allowSyntheticSigning: TEST_FILE_EXT_RE.test(filePath), policy }).map(
+    (problem) => ({ ...problem, path: `${filePath}:${problem.line}` }),
+  );
 }
 
-function checkSpecialTextFiles(filePath, readContent, problems, { isBinary = false } = {}) {
+function checkSpecialTextFiles(filePath, readContent, problems, { isBinary = false, policy } = {}) {
   if (/(^|\/)\.npmrc$/.test(filePath)) {
     problems.push({
       rule: 'forbidden-npmrc',
       path: filePath,
-      observed: filePath,
+      observed: '<redacted>',
       constraint: 'Repository must not commit .npmrc files (may leak registry tokens or custom mirrors).',
-      fix: `Unstage/remove '${filePath}' and place personal npm settings in ~/.npmrc.`,
+      fix: 'Remove the file from Git and place personal npm settings in ~/.npmrc.',
     });
     return;
   }
@@ -458,11 +366,10 @@ function checkSpecialTextFiles(filePath, readContent, problems, { isBinary = fal
 
   if (filePath === 'bun.lock') {
     problems.push(...checkBunLockContent(readContent(), filePath));
-    return;
   }
 
-  if (!isBinary && !FORBIDDEN_MEDIA_ARCHIVE_EXT.test(filePath) && !SELF_BOUNDARY_EXEMPT_FILES.has(filePath)) {
-    problems.push(...checkPublicBoundaryContent(readContent(), filePath));
+  if (!isBinary && !FORBIDDEN_MEDIA_ARCHIVE_EXT.test(filePath)) {
+    problems.push(...checkPublicBoundaryContent(readContent(), filePath, policy));
   }
 }
 
@@ -471,9 +378,9 @@ function checkBinaryConstraints(filePath, isBinary, sizeBytes, problems) {
     problems.push({
       rule: 'forbidden-media-or-archive',
       path: filePath,
-      observed: filePath,
+      observed: '<redacted>',
       constraint: 'Video, GIF, archive, installer, and design-source binaries must not be committed to this repository.',
-      fix: `Remove '${filePath}' from Git (host remote media outside the repo or store temporary artifacts outside the repository).`,
+      fix: 'Remove the file from Git and host or store the media outside the repository.',
     });
     return;
   }
@@ -485,9 +392,9 @@ function checkBinaryConstraints(filePath, isBinary, sizeBytes, problems) {
     problems.push({
       rule: 'binary-outside-assets',
       path: filePath,
-      observed: filePath,
+      observed: '<redacted>',
       constraint: `Tracked binary files are only permitted under: ${ALLOWED_BINARY_PREFIXES.join(', ')}.`,
-      fix: `Remove '${filePath}' from Git (store QA screenshots outside the repo) or move approved app assets under assets/.`,
+      fix: 'Remove the file from Git or move an approved app asset under assets/.',
     });
   }
 
@@ -497,7 +404,7 @@ function checkBinaryConstraints(filePath, isBinary, sizeBytes, problems) {
       path: filePath,
       observed: formatBytes(sizeBytes),
       constraint: `Tracked binary files must be <= ${formatBytes(MAX_BINARY_BYTES)}.`,
-      fix: `Compress or convert '${filePath}' (e.g. WebP <= ${MAX_BINARY_BYTES} bytes) or host large media externally.`,
+      fix: `Compress or convert the file (e.g. WebP <= ${MAX_BINARY_BYTES} bytes) or host it externally.`,
     });
   }
 }
@@ -507,14 +414,15 @@ function gitRun(cwd, args, encoding = 'utf8') {
     cwd,
     encoding,
     maxBuffer: GIT_MAX_BUFFER,
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
 }
 
 function collectStagedEntries(cwd) {
-  const namesRaw = gitRun(cwd, ['diff', '--cached', '--diff-filter=ACM', '--name-only', '-z']);
+  const namesRaw = gitRun(cwd, ['diff', '--cached', '--no-renames', '--diff-filter=ACM', '--name-only', '-z']);
   const files = namesRaw.split('\0').filter(Boolean);
 
-  const numstatRaw = gitRun(cwd, ['diff', '--cached', '--diff-filter=ACM', '--numstat', '-z']);
+  const numstatRaw = gitRun(cwd, ['diff', '--cached', '--no-renames', '--diff-filter=ACM', '--numstat', '-z']);
   const gitBinarySet = new Set();
   for (const entry of numstatRaw.split('\0')) {
     if (entry.startsWith('-\t-\t')) {
@@ -525,19 +433,23 @@ function collectStagedEntries(cwd) {
   return { files, gitBinarySet };
 }
 
-export function checkRepoHygiene({ cwd = process.cwd(), staged = false } = {}) {
+export function checkRepoHygiene({ cwd = process.cwd(), staged = false, policy } = {}) {
   const repoRoot = resolve(cwd);
   const problems = [];
+  const checkPrivateFilename = (path) => {
+    if (policy) problems.push(...checkPublicBoundaryContent(path, path, policy));
+  };
 
   if (staged) {
     const { files, gitBinarySet } = collectStagedEntries(repoRoot);
     for (const filePath of files) {
+      checkPrivateFilename(filePath);
       const isBinary = gitBinarySet.has(filePath) || KNOWN_BINARY_EXT.test(filePath);
       const sizeBytes =
         isBinary && !FORBIDDEN_MEDIA_ARCHIVE_EXT.test(filePath)
           ? Number.parseInt(gitRun(repoRoot, ['cat-file', '-s', `:${filePath}`]).trim(), 10)
           : 0;
-      checkSpecialTextFiles(filePath, () => gitRun(repoRoot, ['show', `:${filePath}`]), problems, { isBinary });
+      checkSpecialTextFiles(filePath, () => gitRun(repoRoot, ['show', `:${filePath}`]), problems, { isBinary, policy });
       checkBinaryConstraints(filePath, isBinary, sizeBytes, problems);
     }
   } else {
@@ -545,6 +457,7 @@ export function checkRepoHygiene({ cwd = process.cwd(), staged = false } = {}) {
     const files = filesRaw.split('\0').filter(Boolean);
 
     for (const filePath of files) {
+      checkPrivateFilename(filePath);
       const fullPath = resolve(repoRoot, filePath);
       if (!existsSync(fullPath)) continue;
       const stat = lstatSync(fullPath);
@@ -552,7 +465,7 @@ export function checkRepoHygiene({ cwd = process.cwd(), staged = false } = {}) {
 
       const isForbidden = FORBIDDEN_MEDIA_ARCHIVE_EXT.test(filePath);
       const isBinary = isForbidden || KNOWN_BINARY_EXT.test(filePath) || isBufferBinary(readHeadBytes(fullPath));
-      checkSpecialTextFiles(filePath, () => readFileSync(fullPath, 'utf8'), problems, { isBinary });
+      checkSpecialTextFiles(filePath, () => readFileSync(fullPath, 'utf8'), problems, { isBinary, policy });
       checkBinaryConstraints(filePath, isBinary, stat.size, problems);
     }
   }
@@ -577,7 +490,7 @@ function parseCliArgs(argv) {
       cwd = next;
       i++;
     } else {
-      throw new Error(`Unknown option: ${arg}`);
+      throw new Error('Unknown repository hygiene option.');
     }
   }
 
@@ -591,14 +504,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log('Usage: node scripts/ops/repo-hygiene.mjs [--staged] [--cwd <dir>]');
       process.exit(0);
     }
-    const result = checkRepoHygiene({ cwd: args.cwd, staged: args.staged });
+    const result = checkRepoHygiene({ cwd: args.cwd, staged: args.staged, policy: loadLocalPublicationPolicy(args.cwd) });
     if (!result.ok) {
-      console.error(formatDiagnostics('repo-hygiene', result.problems));
+      const descriptions = result.problems.map((problem) => ({
+        ...problem,
+        target: problem.line ? `repository file line ${problem.line}` : 'repository file',
+      }));
+      console.error(formatDiagnostics('repo-hygiene', descriptions));
       process.exit(1);
     }
     console.log(`repo-hygiene: OK (${args.staged ? 'staged' : 'tracked'})`);
   } catch (error) {
-    console.error(`[repo-hygiene] ERROR: ${error instanceof Error ? error.message : String(error)}`);
+    const message = error instanceof PublicationPolicyError ? error.message : 'Could not run the repository hygiene check.';
+    console.error(`[repo-hygiene] ERROR: ${message}`);
     process.exit(1);
   }
 }

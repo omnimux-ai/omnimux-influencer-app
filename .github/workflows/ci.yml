@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   merge_group:
     types: [checks_requested]
     branches: [main]
@@ -133,24 +134,40 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Check PR body public boundaries
+      - name: Install verified Gitleaks
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$RUNNER_TEMP/scanner.tar.gz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/scanner.tar.gz" | sha256sum --check --status
+          tar -xzf "$RUNNER_TEMP/scanner.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Check PR title and description
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          LIVE_BODY="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.body // ""' 2>/dev/null || printf '%s' "$PR_BODY")"
-          printf '%s' "$LIVE_BODY" | node scripts/ops/check-pr-body.mjs --file -
+          set -euo pipefail
+          text="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '[.title, .body // ""] | join("\n")')"
+          printf '%s' "$text" | node scripts/ops/check-pr-body.mjs --file -
+          printf '%s' "$text" | (cd "$RUNNER_TEMP" && gitleaks stdin --redact --no-banner --ignore-gitleaks-allow) >/dev/null 2>&1 || {
+            echo '::error::PR text did not pass credential scanning'
+            exit 1
+          }
 
-      - name: Scan for committed secrets
+      - name: Scan introduced commits and messages
+        env:
+          SCAN_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          SCAN_HEAD: ${{ github.event.merge_group.head_sha || github.sha }}
+        run: node scripts/ops/scan-commits.mjs "$SCAN_BASE" "$SCAN_HEAD"
+
+      - name: Scan checked-out files
         run: |
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
-            | tar -xz gitleaks
-          ./gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner \
-            --report-format json --report-path leaks.json || {
-              echo '::error::committed secret or private value found'
-              cat leaks.json
-              exit 1
-            }
+          gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner >/dev/null 2>&1 || {
+            echo '::error::Checked-out files did not pass credential scanning'
+            exit 1
+          }
