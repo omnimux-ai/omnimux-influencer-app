@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isPidAlive } from './sim-verify.mjs';
@@ -101,6 +101,36 @@ process.exit(2);
   );
   chmodSync(ghPath, 0o755);
   return ghPath;
+}
+
+const PUSH_TEST_MARKER = 'mock-history-block-marker';
+const PUSH_TEST_OUTPUT = 'mock-matched-input-must-stay-private';
+
+function installMockPushScanner(root, worktree) {
+  // The fixture verifies the exact Git range before returning the scanner's exit status.
+  writeFileSync(join(worktree, 'scripts/ops/scan-commits.mjs'), String.raw`
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+
+const [base, head, remoteHead] = process.argv.slice(2);
+const revisions = [head, '^' + base];
+if (remoteHead) revisions.push('^' + remoteHead);
+const commits = execFileSync('git', ['log', '--format=%B', ...revisions], { encoding: 'utf8' });
+appendFileSync(process.env.PUSH_TEST_TRACE, JSON.stringify(process.argv.slice(2)) + '\n');
+if (process.env.PUSH_TEST_MARKER && commits.includes(process.env.PUSH_TEST_MARKER)) {
+  console.log('${PUSH_TEST_OUTPUT}');
+  console.error('${PUSH_TEST_OUTPUT}');
+  process.exitCode = 1;
+}
+`);
+  const binDir = join(root, 'mock-push-bin');
+  mkdirSync(binDir);
+  writeFileSync(join(binDir, 'gitleaks'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  return {
+    ...process.env,
+    PATH: [binDir, process.env.PATH].join(delimiter),
+    PUSH_TEST_TRACE: join(root, 'push-scans.jsonl'),
+  };
 }
 
 function setupRepo() {
@@ -292,8 +322,115 @@ test('native git pre-commit and pre-push hooks enforce primary and main protecti
     const okPushFeat = spawnSync('git', ['push', '-u', 'origin', 'fix/hook-check'], {
       cwd: wt,
       encoding: 'utf8',
+      env: installMockPushScanner(root, wt),
     });
     assert.equal(okPushFeat.status, 0, okPushFeat.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('pre-push scans new and updated branches using both public baselines and blocks confidential output', () => {
+  const { root, bare, primary, merger, ghBin } = setupRepo();
+  try {
+    assert.equal(runWt(primary, ghBin, ['new', 'push-scan', '--type', 'fix']).status, 0);
+    const wt = join(primary, '.worktrees/push-scan');
+    git(wt, 'config', 'core.hooksPath', '.githooks');
+    const branch = 'refs/heads/fix/push-scan';
+    const pushEnv = installMockPushScanner(root, wt);
+    const options = { cwd: wt, encoding: 'utf8', env: pushEnv };
+    const runPush = (...args) => spawnSync('git', ['push', 'origin', ...args], options);
+    const getTrace = () => readFileSync(pushEnv.PUSH_TEST_TRACE, 'utf8').trim().split('\n').map(JSON.parse);
+
+    const oldMain = git(wt, 'rev-parse', 'origin/main');
+    git(wt, 'commit', '--allow-empty', '-m', PUSH_TEST_MARKER);
+    const oldHead = git(wt, 'rev-parse', 'HEAD');
+    const firstPush = runPush(branch);
+    assert.equal(firstPush.status, 0, firstPush.stderr);
+    assert.deepEqual(getTrace(), [[oldMain, oldHead]]);
+
+    git(merger, 'commit', '--allow-empty', '-m', PUSH_TEST_MARKER);
+    git(merger, 'push', 'origin', 'main');
+    git(wt, 'fetch', 'origin');
+    const newMain = git(wt, 'rev-parse', 'origin/main');
+    git(wt, 'merge', '--no-ff', '-m', 'Integrate baseline', 'origin/main');
+    const updateHead = git(wt, 'rev-parse', 'HEAD');
+    pushEnv.PUSH_TEST_MARKER = PUSH_TEST_MARKER;
+    const update = runPush(branch);
+    assert.equal(update.status, 0, update.stderr);
+    assert.deepEqual(getTrace().at(-1), [newMain, updateHead, oldHead]);
+
+    git(wt, 'commit', '--allow-empty', '-m', PUSH_TEST_MARKER);
+    git(wt, 'commit', '--allow-empty', '-m', 'Clean follow-up');
+    const rejectedHead = git(wt, 'rev-parse', 'HEAD');
+    const rejected = runPush(branch);
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /did not pass the publication check/);
+    assert.ok(!(rejected.stdout + rejected.stderr).includes(PUSH_TEST_OUTPUT));
+    assert.ok(!(rejected.stdout + rejected.stderr).includes(PUSH_TEST_MARKER));
+    assert.deepEqual(getTrace().at(-1), [newMain, rejectedHead, updateHead]);
+    assert.equal(git(wt, '--git-dir', bare, 'rev-parse', branch), updateHead);
+
+    git(wt, 'reset', '--hard', newMain);
+    git(wt, 'commit', '--allow-empty', '-m', 'Clean replacement');
+    const cleanHead = git(wt, 'rev-parse', 'HEAD');
+    const forceUpdate = runPush('--force-with-lease', branch, 'HEAD:refs/heads/second-clean-branch');
+    assert.equal(forceUpdate.status, 0, forceUpdate.stderr);
+    assert.deepEqual(getTrace().slice(-2).sort(), [[newMain, cleanHead], [newMain, cleanHead, updateHead]].sort());
+    assert.equal(git(wt, '--git-dir', bare, 'rev-parse', branch), cleanHead);
+
+    const checks = getTrace().length;
+    const deletion = runPush('--delete', 'second-clean-branch');
+    assert.equal(deletion.status, 0, deletion.stderr);
+    assert.equal(getTrace().length, checks);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('pre-push fails closed when dependencies or commit objects are missing and hides the remote URL', () => {
+  const { root, primary, ghBin } = setupRepo();
+  try {
+    assert.equal(runWt(primary, ghBin, ['new', 'unverified-push', '--type', 'fix']).status, 0);
+    const wt = join(primary, '.worktrees/unverified-push');
+    const env = installMockPushScanner(root, wt);
+    const sha = git(wt, 'rev-parse', 'HEAD');
+    const empty = '0'.repeat(40);
+    const record = (remoteSha) => `HEAD ${sha} refs/heads/unverified ${remoteSha}\n`;
+    const fakeUrl = 'https://example.test/mock-private-remote';
+    const runHook = (remote, input) => spawnSync('/bin/bash', ['.githooks/pre-push', remote, fakeUrl], {
+      cwd: wt,
+      encoding: 'utf8',
+      input,
+      env,
+    });
+
+    const upstream = runHook('upstream', record(empty));
+    assert.notEqual(upstream.status, 0);
+    assert.match(upstream.stderr, /remote 'upstream' is forbidden/);
+    assert.ok(!(upstream.stdout + upstream.stderr).includes(fakeUrl));
+
+    const missingOldCommit = runHook('origin', record('f'.repeat(40)));
+    assert.notEqual(missingOldCommit.status, 0);
+    assert.match(missingOldCommit.stderr, /previous remote commit is unavailable/);
+
+    const scanner = join(wt, 'scripts/ops/scan-commits.mjs');
+    writeFileSync(scanner, `console.error(${JSON.stringify(PUSH_TEST_OUTPUT)}); process.exitCode = 2;`);
+    const scanError = runHook('origin', record(empty));
+    assert.notEqual(scanError.status, 0);
+    assert.match(scanError.stderr, /could not verify the outgoing commits/);
+    assert.ok(!(scanError.stdout + scanError.stderr).includes(PUSH_TEST_OUTPUT));
+
+    rmSync(scanner);
+    const missingScanner = runHook('origin', record(empty));
+    assert.notEqual(missingScanner.status, 0);
+    assert.match(missingScanner.stderr, /commit scanner is unavailable/);
+
+    git(wt, 'update-ref', '-d', 'refs/remotes/origin/main');
+    const missingBase = runHook('origin', record(empty));
+    assert.notEqual(missingBase.status, 0);
+    assert.match(missingBase.stderr, /origin\/main is unavailable/);
+    assert.equal(existsSync(env.PUSH_TEST_TRACE), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

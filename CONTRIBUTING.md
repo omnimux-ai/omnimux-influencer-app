@@ -5,6 +5,7 @@ Thank you for your interest in contributing to **Starmiro (星镜拍)**, the ope
 ## Prerequisites
 
 - **Bun** `>= 1.3.11` (package manager & unit test runner)
+- **Node.js** and **Gitleaks** for the local publication checks
 - **Expo CLI** (invoked via `bun run start` / `bunx expo`)
 - Optional for native builds: Xcode (iOS Simulator / CocoaPods) or Android Studio
 
@@ -46,11 +47,13 @@ EXPO_PUBLIC_DATA_MODE=live EXPO_PUBLIC_API_BASE_URL=https://omnimux.ai EXPO_PUBL
 
 For edition-specific live iOS bundle artifact scans (matching CI), run `bun run export:ios` with the target edition env vars followed by `bun run check:export:ios:cn` or `bun run check:export:ios:global`.
 
-7. If `gitleaks` is installed locally, run the privacy scan before pushing:
+7. Check the current files before pushing.
 
 ```bash
 gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner
 ```
+
+The installed pre-push hook checks the contents and messages of commits being published. It excludes history already reachable from `origin/main` or the destination branch. Use `git fetch origin` if the base is missing and fetch the destination remote if an existing remote commit is missing. Follow the hook's local scan command to inspect a failure. The scanner reports the matching rule and commit location.
 
 ## Public Repository Rules
 
