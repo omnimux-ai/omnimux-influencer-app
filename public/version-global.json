@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "ios": {
     "version": "1.0.0",
-    "buildNumber": "8",
+    "buildNumber": "9",
     "updateUrl": null
   },
   "android": {
@@ -15,6 +15,6 @@
     "version": "1.0.0"
   },
   "notes": [
-    "Improved Character Design stage layout to prevent overlap with floating controls and the Reset button; clarified task reconciliation status with a direct Back to Edit action"
+    "Global Beta Build 9: faster Works video playback with fullscreen swipe and buffering optimizations; unified pre-submit Gems balance checks and cleaner IAP error handling; copyable account ID, in-app display name editing, and masked email display on Me; localized Apple Sign-In errors, keyboard-open OTP tap fix, safer media URLs, and condensed Character Design & Styling docks."
   ]
 }
