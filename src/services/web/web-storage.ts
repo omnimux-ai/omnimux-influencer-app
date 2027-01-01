@@ -26,14 +26,16 @@ export function readWebStorage(key: string): string | null {
   return memoryStorage.get(key) ?? null;
 }
 
-export function writeWebStorage(key: string, value: string): void {
+// The return value distinguishes durable storage from a session-only copy.
+export function writeWebStorage(key: string, value: string): boolean {
   memoryStorage.set(key, value);
   const storage = getLocalStorage();
-  if (!storage) return;
+  if (!storage) return false;
   try {
     storage.setItem(key, value);
+    return true;
   } catch {
-    // Best-effort persistence when quota or storage is unavailable.
+    return false;
   }
 }
 

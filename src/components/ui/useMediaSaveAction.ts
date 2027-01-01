@@ -23,6 +23,7 @@ interface MediaSaveHookState {
   phase: MediaSavePhase;
   downloadProgress: number | null;
   notice: MediaSaveFeedbackNotice | null;
+  inPhotos?: boolean;
 }
 
 interface UseMediaSaveActionOptions {
@@ -41,6 +42,10 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
   });
 
   const isCurrentTarget = saveState.forKey === targetKey;
+  // Discard the old phase immediately. A → B → A must not revive a cancelled download.
+  if (!isCurrentTarget) {
+    setSaveState({ forKey: targetKey, phase: 'idle', downloadProgress: null, notice: null });
+  }
   const phase: MediaSavePhase = isCurrentTarget ? saveState.phase : 'idle';
   const downloadProgress = isCurrentTarget ? saveState.downloadProgress : null;
   const notice = isCurrentTarget ? saveState.notice : null;
@@ -120,13 +125,13 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
     async (
       resolveTarget: () => ResolvedSaveTarget | null,
       token?: string | null,
-    ) => {
+    ): Promise<boolean> => {
       if (phase === 'downloading' || phase === 'saving') {
-        return;
+        return false;
       }
       if (phase === 'saved') {
         void Haptics.selectionAsync().catch(() => undefined);
-        return;
+        return saveState.inPhotos === true;
       }
 
       const target = resolveTarget();
@@ -143,7 +148,7 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
             message: translate(locale, 'viewer.noSavableMedia'),
           },
         });
-        return;
+        return false;
       }
 
       lastRetryRef.current = { resolveTarget, token };
@@ -186,13 +191,12 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
 
         const remainingMs = MEDIA_SAVE_MIN_BUSY_MS - (Date.now() - startedAt);
         if (remainingMs > 0) {
-          await new Promise<void>((resolve) => {
-            holdTimerRef.current = setTimeout(resolve, remainingMs);
-          });
+          // Resolve the caller even if the target changes during the minimum busy interval.
+          await new Promise<void>((resolve) => setTimeout(resolve, remainingMs));
         }
 
         if (!mountedRef.current || runIdRef.current !== currentRunId) {
-          return;
+          return false;
         }
 
         const nextNotice: MediaSaveFeedbackNotice | null = shouldShowPostSaveNotice(target, delivery)
@@ -207,6 +211,7 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
           phase: 'saved',
           downloadProgress: null,
           notice: nextNotice,
+          inPhotos: delivery === 'photo_library' && !target.isFallbackCover,
         });
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
           () => undefined,
@@ -229,9 +234,10 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
             );
           }
         }, MEDIA_SAVE_SUCCESS_HOLD_MS);
+        return delivery === 'photo_library' && !target.isFallbackCover;
       } catch (err) {
         if (!mountedRef.current || runIdRef.current !== currentRunId) {
-          return;
+          return false;
         }
         clearTimers();
         const classified = classifyMediaSaveError(err);
@@ -250,9 +256,10 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
             actionKind: classified.actionKind,
           },
         });
+        return false;
       }
     },
-    [clearTimers, locale, phase, targetKey],
+    [clearTimers, locale, phase, saveState.inPhotos, targetKey],
   );
 
   const handleNoticeAction = useCallback(() => {
@@ -281,6 +288,7 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
 
   return {
     phase,
+    inPhotos: isCurrentTarget && saveState.inPhotos === true,
     busy,
     label,
     downloadProgress,

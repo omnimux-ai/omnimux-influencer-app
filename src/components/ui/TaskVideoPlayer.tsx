@@ -21,6 +21,7 @@ import {
   resolveTaskVideoBufferOptions,
   resolveVideoDurationSeconds,
 } from '@/domain/influencer/video-viewer';
+import { applyVideoPlaybackIntent, type VideoPlaybackIntent } from '@/domain/influencer/work-video-controls';
 import { useT } from '@/i18n';
 import { claimPrebufferedWorkVideo } from '@/services/media/work-video-prebuffer';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -39,6 +40,7 @@ export interface TaskVideoPlayerHandle {
   setPlaying: (playing: boolean) => void;
   toggleMute: () => void;
   setMuted: (muted: boolean) => void;
+  setPlaybackRate: (rate: number, intent?: VideoPlaybackIntent) => void;
   seekTo: (seconds: number) => void;
   retry: () => void;
 }
@@ -117,6 +119,7 @@ function configurePlayerForRole(
     firstFrameRendered: boolean;
     networkMode: NetworkPrefetchMode;
     resetPlayhead?: boolean;
+    playbackRate?: number | null;
   },
 ): void {
   player.loop = true;
@@ -134,7 +137,7 @@ function configurePlayerForRole(
       networkMode: params.networkMode,
     });
     if (!params.suspended) {
-      player.play();
+      applyVideoPlaybackIntent(player, params.playbackRate ?? null, 'play');
     } else {
       player.pause();
     }
@@ -248,6 +251,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
   const suppressTimeUpdatesRef = useRef(Boolean(suppressTimeUpdates));
   const prevSuspendedRef = useRef(Boolean(suspended));
   const wasPlayingBeforeSuspendRef = useRef(false);
+  const preferredRateRef = useRef<number | null>(null);
   const initialDurationRef = useRef(initialDurationSec);
   const renderedUriRef = useRef<string | null>(null);
   const snapshotRef = useRef<TaskVideoPlaybackSnapshot>({
@@ -324,6 +328,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
         active: activeRef.current,
         muted: initialMutedRef.current,
         suspended: suspendedRef.current,
+        playbackRate: preferredRateRef.current,
         isLocalFile: mountUri.startsWith('file://'),
         firstFrameRendered: renderedUriRef.current === mountUri,
         networkMode: networkModeRef.current,
@@ -366,6 +371,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
             active: activeRef.current,
             muted: snapshotRef.current.muted,
             suspended: suspendedRef.current,
+            playbackRate: preferredRateRef.current,
             isLocalFile: activeUri.startsWith('file://'),
             firstFrameRendered: false,
             networkMode: networkModeRef.current,
@@ -431,6 +437,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
           active: true,
           muted: initialMutedRef.current,
           suspended: suspendedRef.current,
+          playbackRate: preferredRateRef.current,
           isLocalFile: activeUri.startsWith('file://'),
           firstFrameRendered: renderedUriRef.current === activeUri,
           networkMode: networkModeRef.current,
@@ -475,7 +482,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
         }
       } else if (wasPlayingBeforeSuspendRef.current) {
         wasPlayingBeforeSuspendRef.current = false;
-        player.play();
+        applyVideoPlaybackIntent(player, preferredRateRef.current, 'play');
       }
     } catch {
       // Native player may already be released during modal dismissal.
@@ -491,7 +498,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
       !suspendedRef.current
     ) {
       try {
-        player.play();
+        applyVideoPlaybackIntent(player, preferredRateRef.current, 'play');
       } catch {
         // Native player may already be released during modal dismissal.
       }
@@ -577,7 +584,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
       ) {
         setAutoPlayTargetUri(null);
         try {
-          player.play();
+          applyVideoPlaybackIntent(player, preferredRateRef.current, 'play');
         } catch {
           // Native player may already be released during modal dismissal.
         }
@@ -656,7 +663,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
       .then(() => {
         if (suspendedRef.current || !activeRef.current) return;
         try {
-          activePlayer.play();
+          applyVideoPlaybackIntent(activePlayer, preferredRateRef.current, 'play');
         } catch {
           // Ignore if player already released.
         }
@@ -678,7 +685,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
           if (player.playing) {
             player.pause();
           } else {
-            player.play();
+            applyVideoPlaybackIntent(player, preferredRateRef.current, 'play');
           }
         } catch {
           // Ignore if player already released.
@@ -688,7 +695,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
         if (nextPlaying && suspendedRef.current) return;
         try {
           if (nextPlaying) {
-            player.play();
+            applyVideoPlaybackIntent(player, preferredRateRef.current, 'play');
           } else {
             player.pause();
           }
@@ -708,6 +715,14 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
           player.muted = nextMuted;
         } catch {
           // Ignore if player already released.
+        }
+      },
+      setPlaybackRate: (rate, intent = 'preserve') => {
+        preferredRateRef.current = rate;
+        try {
+          applyVideoPlaybackIntent(player, rate, intent, activeRef.current && !suspendedRef.current);
+        } catch {
+          // The selected slide can be released while a native gesture is ending.
         }
       },
       seekTo: (seconds: number) => {

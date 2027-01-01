@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   BackHandler,
   Easing,
   Modal,
@@ -20,6 +21,7 @@ import {
   GestureDetector,
   GestureHandlerRootView,
   useExclusiveGestures,
+  useLongPressGesture,
   usePanGesture,
   usePinchGesture,
   useSimultaneousGestures,
@@ -39,6 +41,14 @@ import {
 } from '@/components/ui/TaskVideoPlayer';
 import { ToastHost } from '@/components/ui/ToastHost';
 import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
+import { WorkVideoChrome, WorkVideoMoreSheet } from '@/components/ui/WorkVideoChrome';
+import {
+  WORK_VIDEO_DEFAULT_RATE,
+  WORK_VIDEO_HOLD_MS,
+  WORK_VIDEO_HOLD_RATE,
+  resolveWorkVideoHold,
+  type WorkVideoPlaybackRate,
+} from '@/domain/influencer/work-video-controls';
 import {
   IMAGE_VIEWER_MAX_SCALE,
   IMAGE_VIEWER_MIN_SCALE,
@@ -122,6 +132,7 @@ export interface FullscreenVideoViewerProps {
   moreActions?: FullscreenImageViewerActionItem[];
   footerNotice?: ReactNode;
   overlay?: ReactNode;
+  workCaption?: ReactNode;
 }
 
 const SCRUBBER_HORIZONTAL_INSET = 7;
@@ -136,6 +147,8 @@ interface FullscreenVideoTimeControlsProps {
   controlsRef: React.MutableRefObject<TaskVideoPlayerHandle | null>;
   playbackRef: React.MutableRefObject<TaskVideoPlaybackSnapshot>;
   isScrubbingRef: React.MutableRefObject<boolean>;
+  compact?: boolean;
+  onScrubbingChange?: (scrubbing: boolean) => void;
 }
 
 const FullscreenVideoTimeControls = memo(function FullscreenVideoTimeControls({
@@ -148,6 +161,8 @@ const FullscreenVideoTimeControls = memo(function FullscreenVideoTimeControls({
   controlsRef,
   playbackRef,
   isScrubbingRef,
+  compact = false,
+  onScrubbingChange,
 }: FullscreenVideoTimeControlsProps) {
   const t = useT();
   const [liveTimeSec, setLiveTimeSec] = useState(initialTimeSec);
@@ -187,6 +202,7 @@ const FullscreenVideoTimeControls = memo(function FullscreenVideoTimeControls({
         controlsRef.current?.setPlaying(false);
       }
       setScrubbing(true);
+      onScrubbingChange?.(true);
       void Haptics.selectionAsync().catch(() => undefined);
       const nextTime = resolveScrubTimeFromPosition({
         x: finiteNumber(event.x, SCRUBBER_HORIZONTAL_INSET) - SCRUBBER_HORIZONTAL_INSET,
@@ -234,6 +250,7 @@ const FullscreenVideoTimeControls = memo(function FullscreenVideoTimeControls({
       controlsRef.current?.seekTo(finalTime);
       isScrubbingRef.current = false;
       setScrubbing(false);
+      onScrubbingChange?.(false);
       if (wasPlayingOnScrubRef.current && !suspendedRef.current) {
         controlsRef.current?.setPlaying(true);
       }
@@ -245,6 +262,7 @@ const FullscreenVideoTimeControls = memo(function FullscreenVideoTimeControls({
       controlsRef.current?.seekTo(scrubTimeRef.current);
       isScrubbingRef.current = false;
       setScrubbing(false);
+      onScrubbingChange?.(false);
       if (wasPlayingOnScrubRef.current && !suspendedRef.current) {
         controlsRef.current?.setPlaying(true);
       }
@@ -287,9 +305,17 @@ const FullscreenVideoTimeControls = memo(function FullscreenVideoTimeControls({
 
   return (
     <>
-      <Text style={styles.elapsedTimeText} numberOfLines={1}>
-        {formatVideoPlaybackTime(displayCurrentTime)}
-      </Text>
+      {compact ? (
+        scrubbing ? (
+          <Text pointerEvents="none" style={styles.workSeekTime} numberOfLines={1}>
+            {formatVideoPlaybackTime(displayCurrentTime)} / {formatVideoPlaybackTime(effectiveDuration)}
+          </Text>
+        ) : null
+      ) : (
+        <Text style={styles.elapsedTimeText} numberOfLines={1}>
+          {formatVideoPlaybackTime(displayCurrentTime)}
+        </Text>
+      )}
 
       <GestureDetector gesture={scrubberGesture}>
         <View
@@ -330,7 +356,11 @@ const FullscreenVideoTimeControls = memo(function FullscreenVideoTimeControls({
           style={styles.scrubberHitArea}
         >
           <View onLayout={handleScrubberInnerLayout} style={styles.scrubberTrackInner}>
-            <View style={[styles.scrubberRail, scrubbing && styles.scrubberRailActive]}>
+            <View style={[
+              styles.scrubberRail,
+              compact && styles.workScrubberRail,
+              scrubbing && styles.scrubberRailActive,
+            ]}>
               <View
                 style={[
                   styles.scrubberFill,
@@ -343,6 +373,7 @@ const FullscreenVideoTimeControls = memo(function FullscreenVideoTimeControls({
                 style={[
                   styles.scrubberThumb,
                   { backgroundColor: accentPrimary },
+                  compact && styles.workScrubberThumb,
                   scrubbing && styles.scrubberThumbActive,
                 ]}
               />
@@ -351,9 +382,11 @@ const FullscreenVideoTimeControls = memo(function FullscreenVideoTimeControls({
         </View>
       </GestureDetector>
 
-      <Text style={styles.durationTimeText} numberOfLines={1}>
-        {formatVideoPlaybackTime(effectiveDuration)}
-      </Text>
+      {!compact ? (
+        <Text style={styles.durationTimeText} numberOfLines={1}>
+          {formatVideoPlaybackTime(effectiveDuration)}
+        </Text>
+      ) : null}
     </>
   );
 });
@@ -400,6 +433,8 @@ interface FullscreenVideoViewerStageProps {
   rightAction?: FullscreenImageViewerActionItem | null;
   moreActions?: FullscreenImageViewerActionItem[];
   footerNotice?: ReactNode;
+  workCaption?: ReactNode;
+  requestCloseRef: React.MutableRefObject<(() => void) | null>;
 }
 
 function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
@@ -430,7 +465,10 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     rightAction,
     moreActions,
     footerNotice,
+    workCaption,
+    requestCloseRef,
   } = props;
+  const workLayout = workCaption !== null && workCaption !== undefined;
   const accent = useThemeAccent();
   const t = useT();
   const { reduceMotion } = useAccessibilityPrefs();
@@ -466,6 +504,17 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
   const [chromeVisible, setChromeVisible] = useState(true);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [sessionMuted, setSessionMuted] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState<WorkVideoPlaybackRate>(WORK_VIDEO_DEFAULT_RATE);
+  const [rushing, setRushing] = useState(false);
+  const [clean, setClean] = useState(false);
+  const [workScrubbing, setWorkScrubbing] = useState(false);
+  const [workControlsSlide, setWorkControlsSlide] = useState(activeSlideKey);
+  if (workLayout && workControlsSlide !== activeSlideKey) {
+    setWorkControlsSlide(activeSlideKey);
+    setPlaybackRate(WORK_VIDEO_DEFAULT_RATE);
+    setWorkScrubbing(false);
+  }
+  const playbackSuspended = suspended || (workLayout && moreMenuOpen);
 
   const [playback, setPlayback] = useState<TaskVideoPlaybackSnapshot>(() => ({
     status: 'loading',
@@ -564,7 +613,9 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
   const reduceMotionRef = useRef(reduceMotion);
   const chromeVisibleRef = useRef(chromeVisible);
   const moreMenuOpenRef = useRef(moreMenuOpen);
-  const suspendedRef = useRef(suspended);
+  const suspendedRef = useRef(playbackSuspended);
+  const rateRef = useRef<WorkVideoPlaybackRate>(WORK_VIDEO_DEFAULT_RATE);
+  const heldPlaybackRef = useRef<{ handle: TaskVideoPlayerHandle; wasPlaying: boolean } | null>(null);
   const isVideoErrorRef = useRef(isVideoError);
   const hasMultipleGalleryItemsRef = useRef(hasMultipleGalleryItems);
   const activeIndexRef = useRef(safeActiveIndex);
@@ -599,6 +650,45 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     [chromeOpacityAnim],
   );
 
+  const clearHold = useCallback(() => {
+    const hold = heldPlaybackRef.current;
+    if (!hold) return;
+    heldPlaybackRef.current = null;
+    hold.handle.setPlaybackRate(rateRef.current, hold.wasPlaying ? 'preserve' : 'pause');
+    setRushing(false);
+  }, []);
+
+  const applyPlaybackRate = useCallback((rate: WorkVideoPlaybackRate) => {
+    rateRef.current = rate;
+    controlsRef.current?.setPlaybackRate(rate);
+    setPlaybackRate(rate);
+  }, []);
+
+  const closeMore = useCallback(() => {
+    moreMenuOpenRef.current = false;
+    setMoreMenuOpen(false);
+  }, []);
+
+  const openWorkMore = useCallback(() => {
+    if (suspendedRef.current) return;
+    clearHold();
+    setChromeVisibility(true);
+    moreMenuOpenRef.current = true;
+    setMoreMenuOpen(true);
+  }, [clearHold, setChromeVisibility]);
+
+  useEffect(() => {
+    if (!workLayout) return;
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') clearHold();
+    });
+    return () => subscription.remove();
+  }, [clearHold, workLayout]);
+
+  useLayoutEffect(() => {
+    if (playbackSuspended || isVideoError) clearHold();
+  }, [clearHold, isVideoError, playbackSuspended]);
+
   const toggleChrome = useCallback(() => {
     if (moreMenuOpenRef.current) {
       moreMenuOpenRef.current = false;
@@ -613,20 +703,6 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
       setChromeVisibility(true);
     }
   }, [isVideoError, setChromeVisibility]);
-
-  useEffect(() => {
-    if (presentation !== 'overlay' || Platform.OS === 'web') return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (moreMenuOpenRef.current) {
-        moreMenuOpenRef.current = false;
-        setMoreMenuOpen(false);
-        return true;
-      }
-      onCloseRef.current();
-      return true;
-    });
-    return () => sub.remove();
-  }, [presentation]);
 
   const applyTransform = useCallback(
     (next: ImageViewerTransform, animated: boolean) => {
@@ -666,6 +742,39 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     [scaleAnim, txAnim, tyAnim],
   );
 
+  const handleBack = useCallback(() => {
+    if (moreMenuOpenRef.current) {
+      closeMore();
+      return;
+    }
+    if (workLayout && !suspendedRef.current && transformRef.current.scale > IMAGE_VIEWER_MIN_SCALE) {
+      applyTransform({ scale: IMAGE_VIEWER_MIN_SCALE, translateX: 0, translateY: 0 }, true);
+      return;
+    }
+    if (workLayout && clean && !suspendedRef.current) {
+      setClean(false);
+      setChromeVisibility(true);
+      return;
+    }
+    onCloseRef.current();
+  }, [applyTransform, clean, closeMore, setChromeVisibility, workLayout]);
+
+  useLayoutEffect(() => {
+    requestCloseRef.current = handleBack;
+    return () => {
+      requestCloseRef.current = null;
+    };
+  }, [handleBack, requestCloseRef]);
+
+  useEffect(() => {
+    if (presentation !== 'overlay' || Platform.OS === 'web') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleBack();
+      return true;
+    });
+    return () => sub.remove();
+  }, [handleBack, presentation]);
+
   // Keep zoomed translation clamped cleanly when stage layout or video aspect settles.
   useEffect(() => {
     if (isPinchingRef.current || dragModeRef.current !== 'none') return;
@@ -684,6 +793,13 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
       applyTransform(clamped, false);
     }
   }, [viewportWidth, viewportHeight, fitBox.width, fitBox.height, applyTransform]);
+
+  useLayoutEffect(() => {
+    if (!workLayout) return;
+    clearHold();
+    rateRef.current = WORK_VIDEO_DEFAULT_RATE;
+    isScrubbingRef.current = false;
+  }, [activeSlideKey, clearHold, workLayout]);
 
   // Reset per-slide zoom/menu state and request pagination when approaching gallery end.
   useEffect(() => {
@@ -707,7 +823,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     reduceMotionRef.current = reduceMotion;
     chromeVisibleRef.current = chromeVisible;
     moreMenuOpenRef.current = moreMenuOpen;
-    suspendedRef.current = suspended;
+    suspendedRef.current = playbackSuspended;
     isVideoErrorRef.current = isVideoError;
     effectiveDurationRef.current = effectiveDuration;
     playbackRef.current = playback;
@@ -729,7 +845,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     reduceMotion,
     chromeVisible,
     moreMenuOpen,
-    suspended,
+    playbackSuspended,
     isVideoError,
     effectiveDuration,
     playback,
@@ -752,12 +868,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (moreMenuOpenRef.current) {
-          moreMenuOpenRef.current = false;
-          setMoreMenuOpen(false);
-          return;
-        }
-        onCloseRef.current();
+        requestCloseRef.current?.();
         return;
       }
 
@@ -851,7 +962,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('wheel', onWheel);
     };
-  }, [applyTransform]);
+  }, [applyTransform, requestCloseRef]);
 
   const snapDismissBack = useCallback(() => {
     dismissYAnim.stopAnimation();
@@ -891,9 +1002,10 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     }).start();
   }, [pagerXAnim]);
 
+  const stageInteractionDisabled = workLayout && playbackSuspended;
   const pinchGesture = usePinchGesture({
     disableReanimated: true,
-    enabled: !isVideoError,
+    enabled: !isVideoError && !stageInteractionDisabled,
     onActivate: (event) => {
       isPinchingRef.current = true;
       if (dragModeRef.current === 'dismiss') {
@@ -922,7 +1034,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
         viewportWidth: vw,
         viewportHeight: vh,
       });
-      if (shouldAutoHideChromeForScale(next.scale) && chromeVisibleRef.current) {
+      if (!workLayout && shouldAutoHideChromeForScale(next.scale) && chromeVisibleRef.current) {
         setChromeVisibilityRef.current(false);
       }
       applyTransform(next, false);
@@ -957,16 +1069,16 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
 
   const panGesture = usePanGesture({
     disableReanimated: true,
-    enabled: true,
+    enabled: !stageInteractionDisabled,
     maxPointers: 1,
     minDistance: 6,
     onActivate: () => {
-      if (isPinchingRef.current || isPagingAnimatingRef.current) return;
+      if (isPinchingRef.current || isPagingAnimatingRef.current || heldPlaybackRef.current) return;
       panStartRef.current = { ...transformRef.current };
       dragModeRef.current = 'none';
     },
     onUpdate: (event) => {
-      if (isPinchingRef.current || isPagingAnimatingRef.current) return;
+      if (isPinchingRef.current || isPagingAnimatingRef.current || heldPlaybackRef.current) return;
       const box = fitBoxRef.current;
       const { width: vw, height: vh } = viewportRef.current;
       const start = panStartRef.current;
@@ -1046,7 +1158,12 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
             velocityY: event.velocityY,
           })
         ) {
-          onCloseRef.current();
+          if (workLayout && clean) {
+            snapDismissBack();
+            handleBack();
+          } else {
+            onCloseRef.current();
+          }
           return;
         }
         snapDismissBack();
@@ -1111,7 +1228,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
 
   const doubleTapGesture = useTapGesture({
     disableReanimated: true,
-    enabled: !isVideoError,
+    enabled: !isVideoError && !stageInteractionDisabled,
     numberOfTaps: 2,
     maxDelay: 240,
     onDeactivate: (event) => {
@@ -1127,7 +1244,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
         visualWidth: box.width,
         visualHeight: box.height,
       });
-      if (shouldAutoHideChromeForScale(next.scale) && chromeVisibleRef.current) {
+      if (!workLayout && shouldAutoHideChromeForScale(next.scale) && chromeVisibleRef.current) {
         setChromeVisibilityRef.current(false);
       }
       applyTransform(next, true);
@@ -1136,17 +1253,42 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
 
   const singleTapGesture = useTapGesture({
     disableReanimated: true,
-    enabled: !isVideoError,
+    enabled: !isVideoError && !stageInteractionDisabled,
     numberOfTaps: 1,
     maxDuration: 250,
     onDeactivate: (event) => {
       if (event.canceled) return;
-      toggleChromeRef.current();
+      if (workLayout) controlsRef.current?.togglePlay();
+      else toggleChromeRef.current();
     },
   });
-
+  const longPressGesture = useLongPressGesture({
+    disableReanimated: true,
+    enabled: workLayout && !isVideoError && !stageInteractionDisabled,
+    minDuration: WORK_VIDEO_HOLD_MS,
+    maxDistance: 8,
+    numberOfPointers: 1,
+    onActivate: (event) => {
+      if (
+        isPinchingRef.current || transformRef.current.scale > IMAGE_VIEWER_MIN_SCALE ||
+        isPagingAnimatingRef.current || isScrubbingRef.current || suspendedRef.current
+      ) return;
+      const intent = resolveWorkVideoHold(event.x, viewportRef.current.width);
+      if (intent === 'more') {
+        openWorkMore();
+      } else if (intent === 'speed') {
+        const handle = controlsRef.current;
+        if (!handle) return;
+        heldPlaybackRef.current = { handle, wasPlaying: playbackRef.current.playing };
+        handle.setPlaybackRate(WORK_VIDEO_HOLD_RATE, 'play');
+        setRushing(true);
+      }
+    },
+    onFinalize: clearHold,
+  });
   const tapsGesture = useExclusiveGestures(doubleTapGesture, singleTapGesture);
-  const composedStageGesture = useSimultaneousGestures(pinchGesture, panGesture, tapsGesture);
+  const pressOrTap = useExclusiveGestures(longPressGesture, tapsGesture);
+  const composedStageGesture = useSimultaneousGestures(pinchGesture, panGesture, pressOrTap);
 
   const handleStageLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -1185,7 +1327,8 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
 
   const handleControlsReady = useCallback((handle: TaskVideoPlayerHandle | null) => {
     controlsRef.current = handle;
-  }, []);
+    if (workLayout) handle?.setPlaybackRate(rateRef.current);
+  }, [workLayout]);
 
   const handleSlideVideoSize = useCallback((slideKey: string, size: { width: number; height: number }) => {
     if (isPositiveFinite(size.width) && isPositiveFinite(size.height)) {
@@ -1227,6 +1370,19 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
   const noticeBottom =
     bottomOffset +
     (hasBottomChrome ? (showPlaybackBar ? 124 : 64) : showPlaybackBar ? 60 : 12);
+  const workBottom = insets.bottom + TOUCH_TARGET_MIN;
+  const workActions = [
+    ...visibleCenterActions,
+    ...(leftAction ? [leftAction] : []),
+  ];
+  const workMoreActions = [
+    ...visibleMoreActions,
+    ...(rightAction ? [rightAction] : []),
+  ];
+  const enterClean = () => {
+    closeMore();
+    setClean(true);
+  };
 
   const renderCircleAction = (item: FullscreenImageViewerActionItem) => {
     const disabled = Boolean(item.disabled || item.loading);
@@ -1265,6 +1421,12 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
         <Animated.View
           collapsable={false}
           onLayout={handleStageLayout}
+          accessible={workLayout && !stageInteractionDisabled && !isVideoError ? true : undefined}
+          accessibilityRole={workLayout && !stageInteractionDisabled && !isVideoError ? 'button' : undefined}
+          accessibilityHint={workLayout ? t(playback.playing ? 'viewer.pause' : 'viewer.play') : undefined}
+          onAccessibilityTap={workLayout && !stageInteractionDisabled && !isVideoError
+            ? () => controlsRef.current?.togglePlay()
+            : undefined}
           accessibilityLabel={
             displayTitle
               ? t('viewer.videoPreviewTitle', { title: displayTitle })
@@ -1315,6 +1477,20 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
                     },
                   ]}
                 >
+                  {workLayout && slide.posterSource ? (
+                    <View pointerEvents="none" style={styles.workBackdrop}>
+                      <Image
+                        source={slide.posterSource}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                        contentFit="cover"
+                        blurRadius={24}
+                        style={styles.workBackdropImage}
+                        cachePolicy="disk"
+                      />
+                      <View style={styles.workBackdropTint} />
+                    </View>
+                  ) : null}
                   <Animated.View
                     style={[
                       {
@@ -1344,7 +1520,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
                         nativeControls={false}
                         showAmbientBackdrop={false}
                         initialDurationSec={slide.durationSec ?? null}
-                        suspended={suspended}
+                        suspended={playbackSuspended}
                         suppressTimeUpdates={!chromeVisible}
                         active={isActiveSlide}
                         initialMuted={sessionMuted}
@@ -1382,265 +1558,332 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
         </Animated.View>
       </GestureDetector>
 
-      <Animated.View
-        pointerEvents={chromeVisible ? 'box-none' : 'none'}
-        style={[styles.chromeLayer, { opacity: chromeOpacityAnim }]}
-      >
-        <View pointerEvents="box-none" style={[styles.topBar, { top: topOffset }]}>
-          <View style={styles.topCircleShell}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('common.close')}
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => undefined);
-                onClose();
-              }}
-              style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
-            >
-              <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} />
-            </Pressable>
-          </View>
+      {workLayout ? (
+        <>
+          {!playbackSuspended ? (
+            <>
+              {!workScrubbing ? (
+                <WorkVideoChrome
+                  title={displayTitle}
+                  workCaption={workCaption}
+                  actions={workActions}
+                  top={topOffset}
+                  bottom={clean ? insets.bottom : workBottom}
+                  clean={clean}
+                  playing={isVideoError || playback.playing}
+                  muted={playback.muted}
+                  rushing={rushing}
+                  rate={playbackRate}
+                  onBack={handleBack}
+                  onToggleMute={() => controlsRef.current?.toggleMute()}
+                  onEnterClean={enterClean}
+                  onExitClean={() => setClean(false)}
+                  onMore={openWorkMore}
+                  onPlay={() => controlsRef.current?.setPlaying(true)}
+                  onResetRate={() => applyPlaybackRate(WORK_VIDEO_DEFAULT_RATE)}
+                />
+              ) : null}
+              {showPlaybackBar && !rushing && (!clean || !playback.playing || workScrubbing) ? (
+                <View style={[styles.workTransport, { bottom: insets.bottom + (clean ? TOUCH_TARGET_MIN + 8 : 0) }]}>
+                  <FullscreenVideoTimeControls
+                    key={activeSlideKey}
+                    effectiveDuration={effectiveDuration}
+                    suspended={playbackSuspended}
+                    isVideoError={isVideoError}
+                    accentPrimary={COLORS.surfaceInk}
+                    initialTimeSec={playback.currentTime}
+                    subscribeTime={subscribeTime}
+                    controlsRef={controlsRef}
+                    playbackRef={playbackRef}
+                    isScrubbingRef={isScrubbingRef}
+                    compact
+                    onScrubbingChange={setWorkScrubbing}
+                  />
+                </View>
+              ) : null}
+              {footerNotice && !workScrubbing && !clean && !rushing ? (
+                <View pointerEvents="box-none" style={[styles.footerNoticeWrap, { bottom: workBottom + 98 }]}>
+                  {footerNotice}
+                </View>
+              ) : null}
+            </>
+          ) : null}
+          <WorkVideoMoreSheet
+            visible={moreMenuOpen && !suspended}
+            rate={playbackRate}
+            actions={workMoreActions}
+            onClose={closeMore}
+            onSelectRate={(rate) => {
+              applyPlaybackRate(rate);
+              closeMore();
+            }}
+            onEnterClean={enterClean}
+          />
+        </>
+      ) : null}
 
-          {displayTitle ? (
-            <View style={styles.titlePill}>
-              <Text style={styles.titleText} numberOfLines={1}>
-                {displayTitle}
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.flex} />
-          )}
-
-          {hasMoreActions ? (
+      {!workLayout && (
+        <Animated.View
+          pointerEvents={chromeVisible ? 'box-none' : 'none'}
+          style={[styles.chromeLayer, { opacity: chromeOpacityAnim }]}
+        >
+          <View pointerEvents="box-none" style={[styles.topBar, { top: topOffset }]}>
             <View style={styles.topCircleShell}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={t('common.moreActions')}
-                accessibilityState={{ expanded: moreMenuOpen }}
+                accessibilityLabel={t('common.close')}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => undefined);
-                  setMoreMenuOpen((open) => !open);
+                  onClose();
                 }}
                 style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
               >
-                <MoreHorizontal size={20} color={COLORS.textPrimary} strokeWidth={2} />
+                <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} />
               </Pressable>
             </View>
-          ) : (
-            <View style={styles.topSpacer} />
-          )}
-        </View>
 
-        {moreMenuOpen && chromeVisible && hasMoreActions ? (
-          <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('common.collapseMenu')}
-              onPress={() => setMoreMenuOpen(false)}
-              style={styles.popoverScrim}
-            />
-            <GlassSurface
-              variant="clear"
-              allowLiquidGlass={false}
-              style={[
-                styles.morePopover,
-                { top: topOffset + TOUCH_TARGET_MIN + 8 },
-              ]}
-            >
-              {visibleMoreActions.map((item) => {
-                const disabled = Boolean(item.disabled || item.loading);
-                const toneColor = resolveToneColor(item.tone, accent.primary);
-                return (
-                  <Pressable
-                    key={item.key}
-                    accessibilityRole="menuitem"
-                    accessibilityLabel={item.accessibilityLabel ?? item.label}
-                    accessibilityState={{ disabled, busy: Boolean(item.loading) }}
-                    disabled={disabled}
-                    onPress={() => {
-                      void Haptics.selectionAsync().catch(() => undefined);
-                      setMoreMenuOpen(false);
-                      item.onPress();
-                    }}
-                    style={({ pressed }) => [
-                      styles.moreRow,
-                      item.tone === 'active' && { backgroundColor: accent.container },
-                      disabled && !item.loading && styles.btnDisabled,
-                      pressed && !disabled && styles.capsuleItemPressed,
-                    ]}
-                  >
-                    <View style={styles.moreRowLeft}>
-                      {item.loading ? (
-                        <ActivityIndicator size="small" color={toneColor} />
-                      ) : (
-                        item.icon
-                      )}
-                      <Text style={[styles.moreRowLabel, { color: toneColor }]} numberOfLines={1}>
-                        {item.label}
-                      </Text>
-                    </View>
-                    {item.trailingIcon || item.trailingLabel ? (
-                      <View style={styles.moreRowRight}>
-                        {item.trailingIcon}
-                        {item.trailingLabel ? (
-                          <Text style={styles.moreRowMeta}>{item.trailingLabel}</Text>
-                        ) : null}
-                      </View>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </GlassSurface>
-          </>
-        ) : null}
+            {displayTitle ? (
+              <View style={styles.titlePill}>
+                <Text style={styles.titleText} numberOfLines={1}>
+                  {displayTitle}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.flex} />
+            )}
 
-        {footerNotice ? (
-          <View pointerEvents="box-none" style={[styles.footerNoticeWrap, { bottom: noticeBottom }]}>
-            {footerNotice}
+            {hasMoreActions ? (
+              <View style={styles.topCircleShell}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('common.moreActions')}
+                  accessibilityState={{ expanded: moreMenuOpen }}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    setMoreMenuOpen((open) => !open);
+                  }}
+                  style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
+                >
+                  <MoreHorizontal size={20} color={COLORS.textPrimary} strokeWidth={2} />
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.topSpacer} />
+            )}
           </View>
-        ) : null}
 
-        {showPlaybackBar ? (
-          <GlassSurface
-            variant="clear"
-            allowLiquidGlass={false}
-            style={[
-              styles.playbackPill,
-              { bottom: playbackBarBottom },
-            ]}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={playback.playing ? t('viewer.pause') : t('viewer.play')}
-              accessibilityState={{ selected: playback.playing, disabled: suspended }}
-              disabled={suspended}
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => undefined);
-                controlsRef.current?.togglePlay();
-              }}
-              style={({ pressed }) => [
-                styles.transportCircleBtn,
-                suspended && styles.btnDisabled,
-                pressed && !suspended && styles.circleBtnPressed,
-              ]}
-            >
-              {playback.playing ? (
-                <Pause size={18} color={COLORS.textPrimary} strokeWidth={2} />
-              ) : (
-                <Play
-                  size={18}
-                  color={COLORS.textPrimary}
-                  fill={COLORS.textPrimary}
-                  strokeWidth={2}
-                  style={styles.playIconOffset}
-                />
-              )}
-            </Pressable>
-
-            <FullscreenVideoTimeControls
-              effectiveDuration={effectiveDuration}
-              suspended={suspended}
-              isVideoError={isVideoError}
-              accentPrimary={accent.primary}
-              initialTimeSec={playback.currentTime}
-              subscribeTime={subscribeTime}
-              controlsRef={controlsRef}
-              playbackRef={playbackRef}
-              isScrubbingRef={isScrubbingRef}
-            />
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={playback.muted ? t('viewer.unmute') : t('viewer.mute')}
-              accessibilityState={{ selected: playback.muted }}
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => undefined);
-                controlsRef.current?.toggleMute();
-              }}
-              style={({ pressed }) => [
-                styles.transportCircleBtn,
-                pressed && styles.circleBtnPressed,
-              ]}
-            >
-              {playback.muted ? (
-                <VolumeX size={18} color={COLORS.textSecondary} strokeWidth={2} />
-              ) : (
-                <Volume2 size={18} color={COLORS.textPrimary} strokeWidth={2} />
-              )}
-            </Pressable>
-          </GlassSurface>
-        ) : null}
-
-        {hasBottomChrome ? (
-          <View pointerEvents="box-none" style={[styles.bottomBar, { bottom: bottomOffset }]}>
-            {leftAction ? renderCircleAction(leftAction) : null}
-
-            {visibleCenterActions.length > 0 ? (
+          {moreMenuOpen && chromeVisible && hasMoreActions ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('common.collapseMenu')}
+                onPress={() => setMoreMenuOpen(false)}
+                style={styles.popoverScrim}
+              />
               <GlassSurface
                 variant="clear"
                 allowLiquidGlass={false}
                 style={[
-                  styles.centerCapsule,
-                  { maxWidth: leftAction || rightAction ? 260 : 358 },
+                  styles.morePopover,
+                  { top: topOffset + TOUCH_TARGET_MIN + 8 },
                 ]}
               >
-                {visibleCenterActions.map((item) => {
+                {visibleMoreActions.map((item) => {
                   const disabled = Boolean(item.disabled || item.loading);
                   const toneColor = resolveToneColor(item.tone, accent.primary);
                   return (
                     <Pressable
                       key={item.key}
-                      accessibilityRole="button"
+                      accessibilityRole="menuitem"
                       accessibilityLabel={item.accessibilityLabel ?? item.label}
-                      accessibilityState={{
-                        disabled,
-                        busy: Boolean(item.loading),
-                        selected: item.tone === 'active',
-                      }}
+                      accessibilityState={{ disabled, busy: Boolean(item.loading) }}
                       disabled={disabled}
                       onPress={() => {
                         void Haptics.selectionAsync().catch(() => undefined);
+                        setMoreMenuOpen(false);
                         item.onPress();
                       }}
                       style={({ pressed }) => [
-                        styles.capsuleItem,
+                        styles.moreRow,
                         item.tone === 'active' && { backgroundColor: accent.container },
                         disabled && !item.loading && styles.btnDisabled,
                         pressed && !disabled && styles.capsuleItemPressed,
                       ]}
                     >
-                      {item.loading ? (
-                        <ActivityIndicator size="small" color={toneColor} />
-                      ) : (
-                        item.icon
-                      )}
-                      <Text
-                        style={[
-                          styles.capsuleLabel,
-                          { color: toneColor },
-                          (item.tone === 'active' || item.tone === 'success') &&
-                            styles.capsuleLabelStrong,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {item.label}
-                      </Text>
+                      <View style={styles.moreRowLeft}>
+                        {item.loading ? (
+                          <ActivityIndicator size="small" color={toneColor} />
+                        ) : (
+                          item.icon
+                        )}
+                        <Text style={[styles.moreRowLabel, { color: toneColor }]} numberOfLines={1}>
+                          {item.label}
+                        </Text>
+                      </View>
+                      {item.trailingIcon || item.trailingLabel ? (
+                        <View style={styles.moreRowRight}>
+                          {item.trailingIcon}
+                          {item.trailingLabel ? (
+                            <Text style={styles.moreRowMeta}>{item.trailingLabel}</Text>
+                          ) : null}
+                        </View>
+                      ) : null}
                     </Pressable>
                   );
                 })}
               </GlassSurface>
-            ) : null}
+            </>
+          ) : null}
 
-            {rightAction ? renderCircleAction(rightAction) : null}
-          </View>
-        ) : null}
-      </Animated.View>
+          {footerNotice ? (
+            <View pointerEvents="box-none" style={[styles.footerNoticeWrap, { bottom: noticeBottom }]}>
+              {footerNotice}
+            </View>
+          ) : null}
+
+          {showPlaybackBar ? (
+            <GlassSurface
+              variant="clear"
+              allowLiquidGlass={false}
+              style={[
+                styles.playbackPill,
+                { bottom: playbackBarBottom },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={playback.playing ? t('viewer.pause') : t('viewer.play')}
+                accessibilityState={{ selected: playback.playing, disabled: suspended }}
+                disabled={suspended}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  controlsRef.current?.togglePlay();
+                }}
+                style={({ pressed }) => [
+                  styles.transportCircleBtn,
+                  suspended && styles.btnDisabled,
+                  pressed && !suspended && styles.circleBtnPressed,
+                ]}
+              >
+                {playback.playing ? (
+                  <Pause size={18} color={COLORS.textPrimary} strokeWidth={2} />
+                ) : (
+                  <Play
+                    size={18}
+                    color={COLORS.textPrimary}
+                    fill={COLORS.textPrimary}
+                    strokeWidth={2}
+                    style={styles.playIconOffset}
+                  />
+                )}
+              </Pressable>
+
+              <FullscreenVideoTimeControls
+                effectiveDuration={effectiveDuration}
+                suspended={suspended}
+                isVideoError={isVideoError}
+                accentPrimary={accent.primary}
+                initialTimeSec={playback.currentTime}
+                subscribeTime={subscribeTime}
+                controlsRef={controlsRef}
+                playbackRef={playbackRef}
+                isScrubbingRef={isScrubbingRef}
+              />
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={playback.muted ? t('viewer.unmute') : t('viewer.mute')}
+                accessibilityState={{ selected: playback.muted }}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  controlsRef.current?.toggleMute();
+                }}
+                style={({ pressed }) => [
+                  styles.transportCircleBtn,
+                  pressed && styles.circleBtnPressed,
+                ]}
+              >
+                {playback.muted ? (
+                  <VolumeX size={18} color={COLORS.textSecondary} strokeWidth={2} />
+                ) : (
+                  <Volume2 size={18} color={COLORS.textPrimary} strokeWidth={2} />
+                )}
+              </Pressable>
+            </GlassSurface>
+          ) : null}
+
+          {hasBottomChrome ? (
+            <View pointerEvents="box-none" style={[styles.bottomBar, { bottom: bottomOffset }]}>
+              {leftAction ? renderCircleAction(leftAction) : null}
+
+              {visibleCenterActions.length > 0 ? (
+                <GlassSurface
+                  variant="clear"
+                  allowLiquidGlass={false}
+                  style={[
+                    styles.centerCapsule,
+                    { maxWidth: leftAction || rightAction ? 260 : 358 },
+                  ]}
+                >
+                  {visibleCenterActions.map((item) => {
+                    const disabled = Boolean(item.disabled || item.loading);
+                    const toneColor = resolveToneColor(item.tone, accent.primary);
+                    return (
+                      <Pressable
+                        key={item.key}
+                        accessibilityRole="button"
+                        accessibilityLabel={item.accessibilityLabel ?? item.label}
+                        accessibilityState={{
+                          disabled,
+                          busy: Boolean(item.loading),
+                          selected: item.tone === 'active',
+                        }}
+                        disabled={disabled}
+                        onPress={() => {
+                          void Haptics.selectionAsync().catch(() => undefined);
+                          item.onPress();
+                        }}
+                        style={({ pressed }) => [
+                          styles.capsuleItem,
+                          item.tone === 'active' && { backgroundColor: accent.container },
+                          disabled && !item.loading && styles.btnDisabled,
+                          pressed && !disabled && styles.capsuleItemPressed,
+                        ]}
+                      >
+                        {item.loading ? (
+                          <ActivityIndicator size="small" color={toneColor} />
+                        ) : (
+                          item.icon
+                        )}
+                        <Text
+                          style={[
+                            styles.capsuleLabel,
+                            { color: toneColor },
+                            (item.tone === 'active' || item.tone === 'success') &&
+                              styles.capsuleLabelStrong,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </GlassSurface>
+              ) : null}
+
+              {rightAction ? renderCircleAction(rightAction) : null}
+            </View>
+          ) : null}
+        </Animated.View>
+      )}
     </View>
   );
 }
 
 export function FullscreenVideoViewer(props: FullscreenVideoViewerProps) {
   const presentation = props.presentation ?? 'overlay';
+  const requestCloseRef = useRef<(() => void) | null>(null);
   const insets = useSafeAreaInsets();
   const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
   const unregisterModalToastHost = useToastStore((s) => s.unregisterModalToastHost);
@@ -1676,7 +1919,7 @@ export function FullscreenVideoViewer(props: FullscreenVideoViewerProps) {
         animationType={Platform.OS === 'web' ? 'none' : 'fade'}
         presentationStyle="overFullScreen"
         onDismiss={props.onDismiss}
-        onRequestClose={props.onClose}
+        onRequestClose={() => (props.workCaption == null ? props.onClose : requestCloseRef.current ?? props.onClose)()}
       >
         <View style={styles.modalBackdrop}>
           <GestureHandlerRootView style={styles.modalRoot}>
@@ -1710,6 +1953,8 @@ export function FullscreenVideoViewer(props: FullscreenVideoViewerProps) {
                   rightAction={props.rightAction}
                   moreActions={props.moreActions}
                   footerNotice={props.footerNotice}
+                  workCaption={props.workCaption}
+                  requestCloseRef={requestCloseRef}
                 />
                 {props.overlay}
                 <ToastHost inModal bottomOffset={toastBottomOffset} />
@@ -1755,6 +2000,8 @@ export function FullscreenVideoViewer(props: FullscreenVideoViewerProps) {
         rightAction={props.rightAction}
         moreActions={props.moreActions}
         footerNotice={props.footerNotice}
+        workCaption={props.workCaption}
+        requestCloseRef={requestCloseRef}
       />
       {props.overlay}
     </View>
@@ -1955,6 +2202,46 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     color: COLORS.textSecondary,
     textAlign: 'left',
+  },
+  workBackdrop: {
+    ...StyleSheet.absoluteFill,
+    overflow: 'hidden',
+    backgroundColor: COLORS.bgApp,
+  },
+  workBackdropImage: {
+    ...StyleSheet.absoluteFill,
+    transform: [{ scale: 1.2 }],
+  },
+  workBackdropTint: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: COLORS.mediaDim,
+  },
+  workTransport: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    minHeight: TOUCH_TARGET_MIN,
+  },
+  workScrubberRail: {
+    height: 2,
+    backgroundColor: COLORS.glassBorder,
+  },
+  workScrubberThumb: {
+    width: 5,
+    height: 5,
+  },
+  workSeekTime: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: TOUCH_TARGET_MIN + 12,
+    textAlign: 'center',
+    fontSize: 30,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.textPrimary,
+    textShadowColor: COLORS.pureBlack,
+    textShadowRadius: 5,
   },
   scrubberHitArea: {
     flex: 1,

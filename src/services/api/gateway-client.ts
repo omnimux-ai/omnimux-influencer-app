@@ -12,6 +12,7 @@ import {
   isRequestTimeoutError,
 } from '@/domain/influencer/network-resilience';
 import type { CompiledStylingRequest } from '@/domain/influencer/styling';
+import { parseWorkCaptionResult, type WorkCaptionRequest } from '@/domain/influencer/work-caption-draft';
 import type {
   GatewayExploreFeedResponse,
   GatewayExploreItem,
@@ -803,6 +804,38 @@ export const gatewayApi = {
       `/api/influencer/v1/tasks?page=${page}&page_size=${pageSize}${kindParam}`,
       token,
     );
+  },
+
+  async getWorkCaptionAvailability(token: string, taskId: string, signal?: AbortSignal) {
+    const data = await requestJson<{ can_generate?: unknown }>(
+      `/api/influencer/v1/tasks/${encodeURIComponent(taskId)}/caption`,
+      token,
+      { signal },
+    );
+    if (typeof data?.can_generate !== 'boolean') {
+      throw new GatewayError('Invalid caption availability response', 'caption_unavailable', 503);
+    }
+    return data.can_generate;
+  },
+
+  async generateWorkCaption(token: string, taskId: string, request: WorkCaptionRequest, signal?: AbortSignal) {
+    const data = await requestJson<unknown>(
+      `/api/influencer/v1/tasks/${encodeURIComponent(taskId)}/caption`,
+      token,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          request_id: request.requestId,
+          previous_revision: request.previousRevision,
+        }),
+        signal,
+      },
+    );
+    const caption = parseWorkCaptionResult(data);
+    if (!caption) {
+      throw new GatewayError('Invalid work caption response', 'caption_unavailable', 503);
+    }
+    return caption;
   },
 
   getRequestStatus(token: string, requestId: string) {
