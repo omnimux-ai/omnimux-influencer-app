@@ -19,7 +19,7 @@
 | 余额不足、提交前复查 | 有明确付费报价、无免费权益且余额未同步或初看不足时，先查新余额。确认不足在原处处理。 | 刷新期间切换账号要中止。没有报价不能据此推断免费。 | #411 `85253d2` `balance-gate.ts` `runPreSubmitBalanceGate` |
 | 部分商品缺少本地报价 | 商店与目录币种不同时，缺少商店价格的档位不可用。 | 不拿另一币种补价。同币种目录有不同路径。 | #352 `bf75813` `app-billing.ts` `resolveConsistentStorePrices` |
 | 恢复交易何时结束 | 有逐笔结果就按确认清单结束。仅有去重汇总时，成功类别须互斥、覆盖整批且无失败。 | 批次有两笔而只知一笔成功，不能猜哪笔可结束。 | #179 `cbad768` `app-billing.ts` `selectRestoreTransactionIdsToFinish` |
-| 购买信息刷新失败 | 无法取得购买必需的账号关联信息时中止真实购买，保留可诊断的失败。 | 不影响前台的预处理失败可只记诊断，不等于每次都要打断。 | #390 `910f8a2` `error-observability.ts` `resolvePurchaseAppAccountToken` |
+| 购买信息刷新失败 | 本机没有账号关联标记，且购买前刷新报错时，中止这次购买。 | 刷新成功但没有返回标记时，当时仍会调用商店。发起购买不代表成交。 | #390 `910f8a2` `error-observability.ts` `resolvePurchaseAppAccountToken` |
 | 版本更新打断与红点 | 自动可选更新遇登录或付费弹窗等待。忽略本版撤红点，稍后提醒保留。 | 强制更新仍提示。阻塞条件只指当时列出的两类弹窗。 | #165 `67935a1` `src/stores/app-update-store.ts` `isAuthOrPaywallModalOpen` |
 
 ## 发现、筛选与反馈
