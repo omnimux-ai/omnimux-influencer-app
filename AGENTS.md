@@ -44,6 +44,8 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
 
 ## Requirements-to-Delivery Autonomy
 
+For a new product request, follow [Validate before building](./docs/feature-validation.md). Name the user outcome and guardrail, run the cheapest check that could disprove the proposal, and record the decision before implementation. Reuse existing evidence for small changes. This step preserves the approval and verification rules below.
+
 Once the user confirms the problem, expected outcome, and boundaries:
 
 - **Observable acceptance**: Translate confirmed goals into concrete, observable acceptance criteria and proactively cover in-scope edge cases.
