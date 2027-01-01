@@ -885,14 +885,17 @@ export function restoreLocalExploreTemplateMetadata(
       isLocalImportedTask(task) ||
       typeof task.exploreTemplate?.id !== 'string' ||
       !task.exploreTemplate.id.trim() ||
-      Object.hasOwn(restored ?? current, task.task_id)
+      Object.hasOwn(current, task.task_id) ||
+      (restored && Object.hasOwn(restored, task.task_id))
     ) {
       continue;
     }
-    restored ??= { ...current };
+    restored ??= {};
     restored[task.task_id] = { title: task.title, exploreTemplate: task.exploreTemplate };
   }
-  return restored ?? current;
+  // Pending template persistence retains the last entries. Put older cached
+  // associations before the current account's outstanding submissions.
+  return restored ? { ...restored, ...current } : current;
 }
 
 export function mergeLocalVideoTaskMetadata(

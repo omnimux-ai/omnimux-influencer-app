@@ -12,7 +12,12 @@ import {
   captionSourceTitle,
   matchCaptionCategory,
 } from '../work-caption-match';
-import { parsePendingTemplateMetadata, serializePendingTemplateMetadata, serializeCachedTasksSnapshot } from '../work-media-cache';
+import {
+  WORK_MEDIA_CACHE_MAX_SNAPSHOT_TASKS,
+  parsePendingTemplateMetadata,
+  serializePendingTemplateMetadata,
+  serializeCachedTasksSnapshot,
+} from '../work-media-cache';
 
 function video(overrides?: Partial<InfluencerTask>): InfluencerTask {
   return {
@@ -91,6 +96,17 @@ describe('work caption matching', () => {
     expect(serializePendingTemplateMetadata([pending], {})).toEqual([]);
     expect(parsePendingTemplateMetadata([null, {}, { task_id: 'work-1', exploreTemplate: {} }])).toEqual({});
     expect(parsePendingTemplateMetadata(undefined)).toEqual({});
+  });
+
+  test('older completed snapshots cannot evict the new submission when a page is empty', () => {
+    const exploreTemplate = { id: 'gesture', title: '甜妹比心', category: 'gesture' };
+    const older = Array.from({ length: WORK_MEDIA_CACHE_MAX_SNAPSHOT_TASKS }, (_, index) =>
+      video({ task_id: `old-${index}`, exploreTemplate }));
+    const pending = { queued: { title: '新作品', exploreTemplate } };
+    const merged = restoreLocalExploreTemplateMetadata(pending, older);
+    const snapshot = serializePendingTemplateMetadata([], merged);
+    expect(snapshot).toHaveLength(WORK_MEDIA_CACHE_MAX_SNAPSHOT_TASKS);
+    expect(parsePendingTemplateMetadata(snapshot).queued).toEqual(pending.queued);
   });
 
   test('uses a clear title for older works and asks when the cue is missing or ambiguous', () => {
