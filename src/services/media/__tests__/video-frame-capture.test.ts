@@ -57,7 +57,7 @@ void mock.module('expo-image-manipulator', () => ({
   },
 }));
 
-const { captureNativeVideoFrameToFile } = await import('../video-frame-capture');
+const { captureNativeVideoFrameToFile, generateWebFilmstrip, captureWebVideoFrameToFile } = await import('../video-frame-capture');
 
 const SAMPLE_JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
 
@@ -156,4 +156,22 @@ describe('captureNativeVideoFrameToFile', () => {
     expect(contextReleaseCount).toBe(1);
     expect(thumbReleaseCount).toBe(1);
   });
+});
+
+it('never borrows the visible preview for asynchronous web strip or capture seeks', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  let lookups = 0;
+  const doc = {
+    querySelectorAll() { lookups++; return []; },
+    createElement() { throw new Error('dedicated decoder requested'); },
+  };
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+  try {
+    await expect(generateWebFilmstrip('blob:clip', 8)).rejects.toThrow('dedicated decoder requested');
+    await expect(captureWebVideoFrameToFile('blob:clip', 3, 8)).rejects.toThrow('dedicated decoder requested');
+    expect(lookups).toBe(0);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'document', original);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
 });

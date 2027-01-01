@@ -1,9 +1,10 @@
 import { Asset as ExpoAsset } from 'expo-asset';
 import { Image } from 'expo-image';
-import { VideoView, useVideoPlayer, type VideoPlayer } from 'expo-video';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react-native';
 import {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -11,20 +12,21 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
+import { SpringPressable } from '@/components/ui/SpringPressable';
+import { useFrameScrubGesture } from '@/components/ui/useFrameScrubGesture';
 import {
   STYLE_FILMSTRIP_COUNT,
   buildFilmstripSampleTimes,
   clampFrameTimeSec,
   formatFrameTimeSec,
 } from '@/domain/influencer/style-extract';
-import {
-  VIDEO_VIEWER_SCRUB_SEEK_THROTTLE_MS,
-  shouldThrottleScrubSeek,
-} from '@/domain/influencer/video-viewer';
+import { VIDEO_VIEWER_TIME_UPDATE_INTERVAL_SEC } from '@/domain/influencer/video-viewer';
 import { useT } from '@/i18n';
+import { createFrameScrubPlayback } from '@/services/media/frame-scrub-playback';
 import {
   captureNativeVideoFrameToFile,
   captureWebVideoFrameToFile,
@@ -75,26 +77,21 @@ export function isPlayableVideoUri(uri?: string | null): boolean {
 
 interface ScrubberPlayerHostProps {
   video: ScrubberVideoSource;
-  onPlayerReady: (player: VideoPlayer | null) => void;
+  playback: ReturnType<typeof createFrameScrubPlayback>;
   onDurationResolved: (durationSec: number) => void;
-  onTimeSync: (timeSec: number) => void;
-  onPlayingSync: (playing: boolean) => void;
   onFilmstripReady: (frames: FilmstripFrame[]) => void;
 }
 
-function ScrubberPlayerHost(props: ScrubberPlayerHostProps) {
-  const playableUri = props.video.isRealVideo ? props.video.uri : null;
-  const filmstripLoadStateRef = useRef<{ uri: string; durationSec: number; usedFallback: boolean } | null>(null);
-  const lastDurationRef = useRef(props.video.durationSec);
-  const callbacksRef = useRef(props);
-  useEffect(() => {
-    callbacksRef.current = props;
-  });
+const ScrubberPlayerHost = memo(function ScrubberPlayerHost({
+  video, playback, onDurationResolved, onFilmstripReady,
+}: ScrubberPlayerHostProps) {
+  const playableUri = video.isRealVideo ? video.uri : null;
+  const filmstripLoadStateRef = useRef<{ durationSec: number; usedFallback: boolean } | null>(null);
 
   const player = useVideoPlayer(playableUri, (p) => {
     p.loop = true;
     p.muted = true;
-    p.timeUpdateEventInterval = 0.2;
+    p.timeUpdateEventInterval = VIDEO_VIEWER_TIME_UPDATE_INTERVAL_SEC;
     if (Platform.OS !== 'web') {
       try {
         p.bufferOptions = {
@@ -108,93 +105,79 @@ function ScrubberPlayerHost(props: ScrubberPlayerHostProps) {
   });
 
   useEffect(() => {
-    callbacksRef.current.onPlayerReady(playableUri ? player : null);
-    return () => callbacksRef.current.onPlayerReady(null);
-  }, [player, playableUri]);
+    playback.attach(playableUri ? player : null);
+    return () => playback.attach(null);
+  }, [playback, player, playableUri]);
 
   useEffect(() => {
     if (!playableUri) return;
-    let active = true;
-    const maybeLoadStrip = async (reportedDuration?: number) => {
-      if (!active) return;
-      const realDur =
-        Number.isFinite(reportedDuration) && (reportedDuration ?? 0) > 0
-          ? Number(reportedDuration)
-          : Number.isFinite(player.duration) && player.duration > 0
-            ? player.duration
-            : 0;
-      const dur = realDur > 0 ? realDur : lastDurationRef.current;
-      const usedFallback = realDur <= 0;
+    const maybeLoadStrip = async (reportedDuration = player.duration) => {
+      const usedFallback = !Number.isFinite(reportedDuration) || reportedDuration <= 0;
+      if (!usedFallback) {
+        playback.setDuration(reportedDuration);
+        onDurationResolved(reportedDuration);
+      }
+      const dur = playback.durationSec;
       const prevLoad = filmstripLoadStateRef.current;
-      if (prevLoad && prevLoad.uri === playableUri) {
-        const canUpgradeFromFallback =
-          prevLoad.usedFallback && !usedFallback && Math.abs(prevLoad.durationSec - realDur) > 0.5;
-        if (!canUpgradeFromFallback) return;
+      if (
+        prevLoad &&
+        (!prevLoad.usedFallback || usedFallback || Math.abs(prevLoad.durationSec - dur) <= 0.5)
+      ) {
+        return;
       }
-      filmstripLoadStateRef.current = { uri: playableUri, durationSec: dur || 10, usedFallback };
-      if (dur > 0) {
-        lastDurationRef.current = dur;
-        callbacksRef.current.onDurationResolved(dur);
-      }
+      const load = { durationSec: dur, usedFallback };
+      filmstripLoadStateRef.current = load;
       try {
         const frames =
           Platform.OS === 'web'
-            ? await generateWebFilmstrip(playableUri, dur || 10, STYLE_FILMSTRIP_COUNT)
-            : await generateNativeFilmstrip(player, dur || 10, STYLE_FILMSTRIP_COUNT);
-        if (!active) {
+            ? await generateWebFilmstrip(playableUri, dur, STYLE_FILMSTRIP_COUNT)
+            : await generateNativeFilmstrip(player, dur, STYLE_FILMSTRIP_COUNT);
+        if (filmstripLoadStateRef.current !== load) {
           releaseFilmstripFrames(frames);
           return;
         }
         if (frames.length > 0) {
-          callbacksRef.current.onFilmstripReady(frames);
+          onFilmstripReady(frames);
         }
       } catch {
         // Fallback filmstrip uses video cover frames when extraction is blocked.
       }
     };
 
+    const ready = () => {
+      void maybeLoadStrip();
+      playback.ready();
+    };
     const statusSub = player.addListener('statusChange', ({ status }) => {
-      if (status === 'readyToPlay') {
-        void maybeLoadStrip();
-      }
+      if (status === 'readyToPlay') ready();
+      if (status === 'error') playback.syncPlaying(false, status);
     });
     const playSub = player.addListener('playingChange', ({ isPlaying }) => {
-      callbacksRef.current.onPlayingSync(isPlaying);
+      playback.syncPlaying(isPlaying);
     });
     const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
-      if (player.playing) {
-        callbacksRef.current.onTimeSync(currentTime);
-      }
+      if (player.playing) playback.syncTime(currentTime);
     });
     const sourceSub = player.addListener('sourceLoad', ({ duration }) => {
-      if (Number.isFinite(duration) && duration > 0) {
-        lastDurationRef.current = duration;
-        callbacksRef.current.onDurationResolved(duration);
-        void maybeLoadStrip(duration);
-        return;
-      }
-      void maybeLoadStrip();
+      void maybeLoadStrip(duration);
     });
-
-    if (player.status === 'readyToPlay') {
-      void maybeLoadStrip();
-    }
+    if (player.status === 'readyToPlay') ready();
 
     return () => {
-      active = false;
+      filmstripLoadStateRef.current = null;
       statusSub.remove();
       playSub.remove();
       timeSub.remove();
       sourceSub.remove();
     };
-  }, [player, playableUri]);
+  }, [onDurationResolved, onFilmstripReady, playback, player, playableUri]);
 
   if (!playableUri) {
     return (
       <MediaSlotPreview
-        imageSource={props.video.cover}
+        imageSource={video.cover}
         emptyKind="video"
-        accessibilityLabel={props.video.fileName}
+        accessibilityLabel={video.fileName}
       />
     );
   }
@@ -207,7 +190,36 @@ function ScrubberPlayerHost(props: ScrubberPlayerHostProps) {
       nativeControls={false}
     />
   );
-}
+});
+
+const Filmstrip = memo(function Filmstrip({
+  frames,
+  cover,
+}: {
+  frames: FilmstripFrame[];
+  cover: ScrubberVideoSource['cover'];
+}) {
+  return (
+    <View pointerEvents="none" style={styles.filmstripCells}>
+      {frames.map((frame, index) => {
+        const source = frame.thumbnail ?? frame.uri ?? cover;
+        return (
+          <View key={`${index}-${frame.timeSec}`} style={styles.filmstripCell}>
+            {source ? (
+              <Image
+                source={source}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                enforceEarlyResizing
+              />
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+});
 
 export interface VideoFrameScrubberProps {
   video: ScrubberVideoSource;
@@ -223,130 +235,19 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
       clampFrameTimeSec(Math.min(1.2, initialDurationSec * 0.15), initialDurationSec),
     );
     const [playing, setPlaying] = useState(false);
-    const [filmstrip, setFilmstrip] = useState<FilmstripFrame[]>(() =>
-      video.isRealVideo
-        ? []
-        : buildFilmstripSampleTimes(initialDurationSec, STYLE_FILMSTRIP_COUNT).map((timeSec) => ({
-            timeSec,
-          })),
+    const [playback] = useState(() =>
+      createFrameScrubPlayback(initialDurationSec, Platform.OS === 'ios', setCurrentTimeSec, setPlaying),
     );
-    const [stripWidth, setStripWidth] = useState(1);
+    const [filmstrip, setFilmstrip] = useState<FilmstripFrame[]>([]);
+    const { gesture, translateX, lift, fine, setWidth } =
+      useFrameScrubGesture(playback, currentTimeSec, resolvedDurationSec);
 
-    const playerRef = useRef<VideoPlayer | null>(null);
-    const filmstripRef = useRef<FilmstripFrame[]>(filmstrip);
-    const lastScrubSeekAtRef = useRef(0);
-    const pendingScrubTimeRef = useRef<number | null>(null);
-
-    useEffect(() => {
-      filmstripRef.current = filmstrip;
-    }, [filmstrip]);
-
-    const releaseFilmstrip = useCallback(() => {
-      setFilmstrip((prev) => {
-        if (prev.length > 0) {
-          releaseFilmstripFrames(prev);
-        }
-        return [];
-      });
-    }, []);
-
-    const pause = useCallback(() => {
-      setPlaying(false);
-      const player = playerRef.current;
-      if (player) {
-        try {
-          if (player.playing) {
-            player.pause();
-          }
-        } catch {
-          // Ignore pause errors while unloading.
-        }
-      }
-    }, []);
-
-    useEffect(() => {
-      return () => {
-        const player = playerRef.current;
-        if (player) {
-          try {
-            if (player.playing) {
-              player.pause();
-            }
-          } catch {
-            // Ignore pause errors on unmount.
-          }
-        }
-        releaseFilmstripFrames(filmstripRef.current);
-      };
-    }, []);
-
-    const seekPlayerOnly = useCallback((clamped: number) => {
-      const player = playerRef.current;
-      if (player) {
-        try {
-          if (player.playing) {
-            player.pause();
-            setPlaying(false);
-          }
-          player.currentTime = clamped;
-        } catch {
-          // Ignore seek errors while unloading.
-        }
-      }
-    }, []);
-
-    const seekToTime = useCallback(
-      (nextTime: number, opts?: { throttle?: boolean }) => {
-        const clamped = clampFrameTimeSec(nextTime, resolvedDurationSec);
-        pendingScrubTimeRef.current = clamped;
-        setCurrentTimeSec(clamped);
-        if (opts?.throttle) {
-          const now = Date.now();
-          if (
-            shouldThrottleScrubSeek(
-              lastScrubSeekAtRef.current,
-              now,
-              VIDEO_VIEWER_SCRUB_SEEK_THROTTLE_MS,
-            )
-          ) {
-            return;
-          }
-          lastScrubSeekAtRef.current = now;
-        } else {
-          lastScrubSeekAtRef.current = Date.now();
-        }
-        seekPlayerOnly(clamped);
-      },
-      [resolvedDurationSec, seekPlayerOnly],
-    );
-
-    const flushPendingScrubSeek = useCallback(() => {
-      const pending = pendingScrubTimeRef.current;
-      pendingScrubTimeRef.current = null;
-      if (pending !== null) {
-        seekPlayerOnly(pending);
-      }
-    }, [seekPlayerOnly]);
-
-    const togglePlayPause = () => {
-      const player = playerRef.current;
-      if (!player) return;
-      try {
-        if (player.playing) {
-          player.pause();
-          setPlaying(false);
-        } else {
-          player.play();
-          setPlaying(true);
-        }
-      } catch {
-        // Ignore toggle error.
-      }
-    };
+    useEffect(() => () => releaseFilmstripFrames(filmstrip), [filmstrip]);
+    const releaseFilmstrip = useCallback(() => setFilmstrip([]), []);
 
     const captureCurrentFrame = useCallback(async (): Promise<CapturedScrubberFrame> => {
-      const dur = Math.max(0.5, resolvedDurationSec || 10);
-      const safeTime = clampFrameTimeSec(currentTimeSec, dur);
+      const safeTime = playback.captureTime();
+      const dur = playback.durationSec;
 
       if (video.isRealVideo) {
         if (Platform.OS === 'web') {
@@ -360,7 +261,7 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
             isTempFile: true,
           };
         }
-        const player = playerRef.current;
+        const player = playback.player;
         if (!player) {
           throw new Error(t('scrubber.playerNotReady'));
         }
@@ -403,16 +304,16 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
       }
 
       throw new Error(t('scrubber.missingFrame'));
-    }, [currentTimeSec, resolvedDurationSec, t, video.cover, video.isRealVideo, video.uri]);
+    }, [playback, t, video.cover, video.isRealVideo, video.uri]);
 
     useImperativeHandle(
       ref,
       () => ({
         captureCurrentFrame,
-        pause,
+        pause: playback.pause,
         releaseFilmstrip,
       }),
-      [captureCurrentFrame, pause, releaseFilmstrip],
+      [captureCurrentFrame, playback, releaseFilmstrip],
     );
 
     const sampleFramesToRender = useMemo<FilmstripFrame[]>(() => {
@@ -422,134 +323,99 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
       );
     }, [filmstrip, resolvedDurationSec]);
 
-    const progressRatio = useMemo(() => {
-      if (resolvedDurationSec <= 0) return 0;
-      return Math.max(0, Math.min(1, currentTimeSec / resolvedDurationSec));
-    }, [currentTimeSec, resolvedDurationSec]);
-
-    const handleStripSeekFromX = (locationX: number, throttle = false) => {
-      if (stripWidth <= 1) return;
-      const ratio = Math.max(0, Math.min(1, locationX / stripWidth));
-      seekToTime(ratio * resolvedDurationSec, { throttle });
-    };
+    const playheadStyle = useMemo(() => ({
+      transform: [
+        { translateX },
+        { scaleY: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }) },
+        { scaleX: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.3] }) },
+      ],
+    }), [lift, translateX]);
+    const current = formatFrameTimeSec(currentTimeSec, 2);
+    const total = formatFrameTimeSec(resolvedDurationSec);
 
     return (
       <View style={styles.scrubberBody}>
         <View style={styles.scrubberStage}>
           <ScrubberPlayerHost
             video={video}
-            onPlayerReady={(p) => {
-              playerRef.current = p;
-            }}
-            onDurationResolved={(dur) => {
-              setResolvedDurationSec((curr) => (curr !== dur ? dur : curr));
-            }}
-            onTimeSync={(t) => {
-              setCurrentTimeSec(t);
-            }}
-            onPlayingSync={(isPlaying) => {
-              setPlaying(isPlaying);
-            }}
-            onFilmstripReady={(frames) => {
-              releaseFilmstrip();
-              setFilmstrip(frames);
-            }}
+            playback={playback}
+            onDurationResolved={setResolvedDurationSec}
+            onFilmstripReady={setFilmstrip}
           />
         </View>
 
         <View style={styles.transportRow}>
-          <Pressable
+          <SpringPressable
             accessibilityRole="button"
             accessibilityLabel={playing ? t('scrubber.pause') : t('scrubber.play')}
             disabled={!video.isRealVideo}
-            onPress={togglePlayPause}
-            style={({ pressed }) => [
-              styles.transportBtn,
-              !video.isRealVideo && styles.transportBtnDisabled,
-              pressed && styles.pressed,
-            ]}
+            accessibilityState={{ disabled: !video.isRealVideo }}
+            onPress={playback.toggle}
+            style={[styles.transportBtn, !video.isRealVideo && styles.transportBtnDisabled]}
           >
             {playing ? (
               <Pause size={18} color={COLORS.textPrimary} />
             ) : (
-              <Play size={18} color={COLORS.textPrimary} />
+              <Play size={18} color={COLORS.textPrimary} style={styles.playIcon} />
             )}
-          </Pressable>
+          </SpringPressable>
 
-          <Pressable
+          <SpringPressable
             accessibilityRole="button"
             accessibilityLabel={t('scrubber.stepBack')}
-            onPress={() => seekToTime(currentTimeSec - 0.1)}
-            style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
+            haptic
+            onPress={() => playback.step(-0.1)}
+            style={styles.stepBtn}
           >
             <ChevronLeft size={16} color={COLORS.textSecondary} />
             <Text style={styles.stepText}>-0.1s</Text>
-          </Pressable>
+          </SpringPressable>
 
-          <Text style={styles.timeReadout}>
-            {`${formatFrameTimeSec(currentTimeSec)} / ${formatFrameTimeSec(resolvedDurationSec)}`}
+          <Text style={styles.timeReadout} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.93}>
+            {current}
+            {fine ? (
+              <Text style={{ color: accent.primary }}>{`  ${t('scrubber.fine')}`}</Text>
+            ) : (
+              <Text style={styles.totalTime}>{` / ${total}`}</Text>
+            )}
           </Text>
 
-          <Pressable
+          <SpringPressable
             accessibilityRole="button"
             accessibilityLabel={t('scrubber.stepForward')}
-            onPress={() => seekToTime(currentTimeSec + 0.1)}
-            style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
+            haptic
+            onPress={() => playback.step(0.1)}
+            style={styles.stepBtn}
           >
             <Text style={styles.stepText}>+0.1s</Text>
             <ChevronRight size={16} color={COLORS.textSecondary} />
-          </Pressable>
+          </SpringPressable>
         </View>
 
-        <View
-          style={styles.filmstripTrack}
-          onLayout={(e) => setStripWidth(Math.max(1, e.nativeEvent.layout.width))}
-          onStartShouldSetResponder={() => true}
-          onMoveShouldSetResponder={() => true}
-          onResponderTerminationRequest={() => false}
-          onResponderGrant={(e) => handleStripSeekFromX(e.nativeEvent.locationX, false)}
-          onResponderMove={(e) => handleStripSeekFromX(e.nativeEvent.locationX, true)}
-          onResponderRelease={flushPendingScrubSeek}
-          onResponderTerminate={flushPendingScrubSeek}
-          accessibilityRole="adjustable"
-          accessibilityLabel={t('scrubber.sliderA11y')}
-        >
-          <View style={styles.filmstripCells}>
-            {sampleFramesToRender.map((frame, index) => (
-              <View key={`${index}-${frame.timeSec}`} style={styles.filmstripCell}>
-                {frame.thumbnail || frame.uri || video.cover ? (
-                  <Image
-                    source={frame.thumbnail ?? frame.uri ?? video.cover}
-                    style={styles.filmstripCellImg}
-                    contentFit="cover"
-                    cachePolicy="memory-disk"
-                    enforceEarlyResizing
-                  />
-                ) : (
-                  <View style={styles.filmstripPlaceholder} />
-                )}
-              </View>
-            ))}
-          </View>
+        <GestureDetector gesture={gesture} touchAction="pan-y">
           <View
-            pointerEvents="none"
-            style={[
-              styles.playhead,
-              {
-                transform: [
-                  {
-                    translateX: Math.max(
-                      2,
-                      Math.min(stripWidth - 4, progressRatio * stripWidth - 1),
-                    ),
-                  },
-                ],
-              },
+            collapsable={false}
+            style={styles.filmstripTrack}
+            onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel={t('scrubber.sliderA11y')}
+            accessibilityValue={{ text: t('viewer.seekValueText', { current, total }) }}
+            accessibilityActions={[
+              { name: 'increment', label: t('scrubber.stepForward') },
+              { name: 'decrement', label: t('scrubber.stepBack') },
             ]}
+            onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+              if (actionName === 'increment') playback.step(0.1);
+              if (actionName === 'decrement') playback.step(-0.1);
+            }}
           >
-            <View style={[styles.playheadCap, { backgroundColor: accent.primary }]} />
+            <Filmstrip frames={sampleFramesToRender} cover={video.cover} />
+            <Animated.View pointerEvents="none" style={[styles.playhead, playheadStyle]}>
+              <View style={[styles.playheadCap, { backgroundColor: accent.primary }]} />
+            </Animated.View>
           </View>
-        </View>
+        </GestureDetector>
       </View>
     );
   },
@@ -568,14 +434,12 @@ const styles = StyleSheet.create({
     borderRadius: RADII.media,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
-    borderWidth: 1,
-    borderColor: COLORS.mediaEdge,
   },
   transportRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: SPACING.sm,
   },
   transportBtn: {
     width: TOUCH_TARGET_MIN,
@@ -585,13 +449,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  playIcon: {
+    transform: [{ translateX: 1.5 }],
+  },
   transportBtnDisabled: {
     opacity: 0.42,
   },
   stepBtn: {
     minHeight: TOUCH_TARGET_MIN,
     minWidth: TOUCH_TARGET_MIN,
-    paddingHorizontal: 10,
+    paddingHorizontal: SPACING.sm,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     flexDirection: 'row',
@@ -613,49 +480,39 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     color: COLORS.textPrimary,
   },
+  totalTime: {
+    color: COLORS.textSecondary,
+  },
   filmstripTrack: {
-    ...SQUIRCLE,
     height: 60,
-    borderRadius: RADII.xs,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMedia,
-    position: 'relative',
+    justifyContent: 'center',
   },
   filmstripCells: {
-    flex: 1,
+    ...SQUIRCLE,
+    height: 56,
     flexDirection: 'row',
+    borderRadius: RADII.xs,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceControl,
   },
   filmstripCell: {
     flex: 1,
-    height: '100%',
-    borderRightWidth: 1,
-    borderRightColor: COLORS.borderLight,
-  },
-  filmstripCellImg: {
-    width: '100%',
-    height: '100%',
-  },
-  filmstripPlaceholder: {
-    flex: 1,
-    backgroundColor: COLORS.surfaceControl,
   },
   playhead: {
     position: 'absolute',
     left: 0,
     top: 0,
     bottom: 0,
-    width: 2,
+    width: 5,
+    borderWidth: 1,
+    borderColor: COLORS.mediaOverlayDim,
+    borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceInk,
     alignItems: 'center',
   },
   playheadCap: {
-    width: 10,
-    height: 6,
+    width: 9,
+    height: 5,
     borderRadius: RADII.pill,
-  },
-  pressed: {
-    transform: [{ scale: 0.97 }],
   },
 });
