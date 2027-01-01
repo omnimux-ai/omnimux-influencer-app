@@ -644,7 +644,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         ? { tasksPage: 0, tasksTotal: null, tasksHasMore: false }
         : {}),
       ...(token ? {} : { tasksLoadedOnce: false }),
-      localVideoMetaByTaskId: !token ? {} : get().localVideoMetaByTaskId,
+      localVideoMetaByTaskId: !token ? {} : {
+        ...workCache?.pendingTemplateMetadata,
+        ...get().localVideoMetaByTaskId,
+      },
       ...(scopeChanged || !token ? { cloudFileStatusMap: {}, syncingAssetKeys: {} } : {}),
     });
 

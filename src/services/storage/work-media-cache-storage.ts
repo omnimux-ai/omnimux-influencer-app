@@ -17,6 +17,8 @@ import {
   buildWorkCacheFileName,
   extractWorkCacheFileName,
   reanchorWorkCacheFileUri,
+  parsePendingTemplateMetadata,
+  serializePendingTemplateMetadata,
   serializeCachedTasksSnapshot,
   type WorkCacheSlot,
   type WorkMediaCacheEntry,
@@ -220,11 +222,12 @@ export async function loadWorkMediaCache(
     if (Platform.OS === 'web') {
       const raw = readWebStorage(getWorkMediaCacheFileName(scope));
       if (!raw) return { ...EMPTY_MANIFEST, entries: {}, cachedTasks: [] };
-      const parsed = JSON.parse(raw) as { cachedTasks?: unknown };
+      const parsed = JSON.parse(raw) as { cachedTasks?: unknown; pendingTemplates?: unknown };
       return {
         version: 1,
         entries: {},
         cachedTasks: parsePersistedCachedTasks(parsed?.cachedTasks),
+        pendingTemplateMetadata: parsePendingTemplateMetadata(parsed?.pendingTemplates),
       };
     }
 
@@ -249,6 +252,7 @@ export async function loadWorkMediaCache(
     const parsed = JSON.parse(raw) as {
       entries?: Record<string, unknown>;
       cachedTasks?: unknown;
+      pendingTemplates?: unknown;
     };
 
     const verifiedEntries: Record<string, WorkMediaCacheEntry> = {};
@@ -285,6 +289,7 @@ export async function loadWorkMediaCache(
       version: 1,
       entries: verifiedEntries,
       cachedTasks: tasks,
+      pendingTemplateMetadata: parsePendingTemplateMetadata(parsed?.pendingTemplates),
     };
   } catch {
     return { version: 1, entries: {}, cachedTasks: [] };
@@ -304,6 +309,7 @@ export async function saveWorkMediaCacheManifest(
       version: 1,
       entries: manifest.entries,
       cachedTasks: serializeCachedTasksSnapshot(manifest.cachedTasks),
+      pendingTemplates: serializePendingTemplateMetadata(manifest.cachedTasks),
     });
 
     if (Platform.OS === 'web') {

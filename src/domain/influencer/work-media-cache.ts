@@ -1,4 +1,5 @@
 import type { AccountStorageScope } from './identity-scope';
+import { isActiveTaskStatus, type LocalTaskMetadata } from './live-adapters';
 import { isLocalImportedTask } from './local-works';
 import { inferSaveFileExtension, isDirectHttpMediaUrl } from './media-save';
 import { isOptimisticTask } from './optimistic-tasks';
@@ -39,6 +40,37 @@ export interface WorkMediaCacheManifest {
   version: 1;
   entries: Record<string, WorkMediaCacheEntry>;
   cachedTasks: InfluencerTask[];
+  pendingTemplateMetadata?: Record<string, LocalTaskMetadata>;
+}
+
+// Pending tasks are never playable cache entries. Keep only their template
+// association until a live refresh can attach it to the completed work.
+export function serializePendingTemplateMetadata(tasks: readonly InfluencerTask[]) {
+  return tasks
+    .filter((task) => task.kind === 'video' && task.exploreTemplate?.id &&
+      isActiveTaskStatus(task.status) && !isOptimisticTask(task) && !isLocalImportedTask(task))
+    .slice(0, WORK_MEDIA_CACHE_MAX_SNAPSHOT_TASKS)
+    .map(({ task_id, title, exploreTemplate }) => ({ task_id, title, exploreTemplate }));
+}
+
+export function parsePendingTemplateMetadata(value: unknown): Record<string, LocalTaskMetadata> {
+  if (!Array.isArray(value)) return {};
+  const metadata: Record<string, LocalTaskMetadata> = {};
+  for (const item of value.slice(0, WORK_MEDIA_CACHE_MAX_SNAPSHOT_TASKS)) {
+    const template = item?.exploreTemplate;
+    if (typeof item?.task_id !== 'string' || !item.task_id.trim() || item.task_id === '__proto__' ||
+        typeof item.title !== 'string' || typeof template?.id !== 'string' || !template.id.trim() ||
+        typeof template.title !== 'string') continue;
+    metadata[item.task_id] = {
+      title: item.title,
+      exploreTemplate: {
+        id: template.id,
+        title: template.title,
+        ...(typeof template.category === 'string' ? { category: template.category } : {}),
+      },
+    };
+  }
+  return metadata;
 }
 
 export interface WorkMediaCacheJob {

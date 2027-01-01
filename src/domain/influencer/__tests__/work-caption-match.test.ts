@@ -12,7 +12,7 @@ import {
   captionSourceTitle,
   matchCaptionCategory,
 } from '../work-caption-match';
-import { serializeCachedTasksSnapshot } from '../work-media-cache';
+import { parsePendingTemplateMetadata, serializePendingTemplateMetadata, serializeCachedTasksSnapshot } from '../work-media-cache';
 
 function video(overrides?: Partial<InfluencerTask>): InfluencerTask {
   return {
@@ -62,6 +62,30 @@ describe('work caption matching', () => {
       video({ exploreTemplate: { id: template.id, title: template.title, category: 'ootd' } }),
       [],
     )).toBe('outfit');
+  });
+
+  test.each(['vibe_transform', '氛围变装'])('prefers the %s catalog alias to an unrelated title cue', (category) => {
+    const task = video({ exploreTemplate: { id: 'transform', category, title: '新中式回眸' } });
+    expect(matchCaptionCategory(task, [])).toBe('change');
+  });
+
+  test('restores a submitted template after a cold start without caching an unfinished work', () => {
+    const exploreTemplate = { id: 'selected', category: 'jazz', title: '暖光律动' };
+    const pending = video({ status: 'queued', video_uri: undefined, exploreTemplate, input: { prompt: 'private' } });
+    expect(serializeCachedTasksSnapshot([pending])).toHaveLength(0);
+    const json = JSON.stringify(serializePendingTemplateMetadata([pending]));
+    expect(json).not.toContain('private');
+    const restored = parsePendingTemplateMetadata(JSON.parse(json));
+    const [finished] = mergeLocalVideoTaskMetadata([video()], restored);
+    expect(matchCaptionCategory(finished!, [])).toBe('jazz');
+    expect(serializePendingTemplateMetadata([finished!])).toEqual([]);
+    expect(serializePendingTemplateMetadata([
+      { ...pending, storage_origin: 'local' },
+      { ...pending, submission_phase: 'creating' },
+      { ...pending, status: 'failed' },
+    ])).toEqual([]);
+    expect(parsePendingTemplateMetadata([null, {}, { task_id: 'work-1', exploreTemplate: {} }])).toEqual({});
+    expect(parsePendingTemplateMetadata(undefined)).toEqual({});
   });
 
   test('uses a clear title for older works and asks when the cue is missing or ambiguous', () => {

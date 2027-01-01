@@ -41,7 +41,7 @@ import { inspectLocalVideoGatewayCompliance, normalizeReferenceVideoForGateway }
 import { downloadExtractedVideoToCache } from '@/services/api/research-media-service';
 import { HERO_TEMPLATES } from '@/services/api/starmiro-catalog';
 import { savePersistedIdentities } from '@/services/storage/identity-storage';
-import { WORK_MEDIA_CACHE_AUTO_VIDEO_LIMIT, WORK_MEDIA_CACHE_CONCURRENCY, WORK_MEDIA_CACHE_FAIL_COOLDOWN_MS, WORK_MEDIA_CACHE_MAX_BYTES, attachCachedMediaToTasks, pruneWorkCacheEntriesLru, selectPendingWorkCacheJobs, serializeCachedTasksSnapshot, type WorkMediaCacheEntry, type WorkMediaCacheJob } from '@/domain/influencer/work-media-cache';
+import { WORK_MEDIA_CACHE_AUTO_VIDEO_LIMIT, WORK_MEDIA_CACHE_CONCURRENCY, WORK_MEDIA_CACHE_FAIL_COOLDOWN_MS, WORK_MEDIA_CACHE_MAX_BYTES, attachCachedMediaToTasks, pruneWorkCacheEntriesLru, selectPendingWorkCacheJobs, serializeCachedTasksSnapshot, serializePendingTemplateMetadata, type WorkMediaCacheEntry, type WorkMediaCacheJob } from '@/domain/influencer/work-media-cache';
 import { detectTaskLifecycleTransitions, pruneRecentlyCompletedMap } from '@/domain/influencer/task-lifecycle';
 import { resolvePlayableTaskVideoUri, resolveRemoteTaskVideoUri, resolveVideoThumbnailCacheKey } from '@/domain/influencer/work-preview';
 import { canAutoDownloadHeavyWorkVideo } from '@/services/media/network-cost';
@@ -649,12 +649,14 @@ export function reconcileLiveTaskPages(params: {
 }
 
 export function buildSnapshotSignature(tasks: readonly InfluencerTask[]): string {
-  return serializeCachedTasksSnapshot(tasks)
+  const completed = serializeCachedTasksSnapshot(tasks)
     .map(
       (t) =>
         `${t.task_id}:${t.status}:${t.video_uri ?? ''}:${typeof t.image_uri === 'string' ? t.image_uri : ''}:${typeof t.multiview_uri === 'string' ? t.multiview_uri : ''}:${t.title}:${JSON.stringify(t.exploreTemplate) ?? ''}:${t.input?.source_task_id ?? ''}`,
     )
     .join('|');
+  const pending = serializePendingTemplateMetadata(tasks);
+  return pending.length ? `${completed}|${JSON.stringify(pending)}` : completed;
 }
 
 export function cancelDebouncedStyleHistorySave(): void {
@@ -1837,6 +1839,14 @@ export function createOptimisticJobHelpers(
         };
       });
 
+      if (normalizedCreated?.exploreTemplate && isLiveAccountScope(startScope)) {
+        const { works, workMediaCacheEntries } = get();
+        void saveWorkMediaCacheManifest(startScope, {
+          version: 1,
+          entries: workMediaCacheEntries,
+          cachedTasks: works,
+        });
+      }
       void get().syncLiveTasks({ fresh: true });
       void useAuthStore.getState().refreshProfile();
     } catch (err) {

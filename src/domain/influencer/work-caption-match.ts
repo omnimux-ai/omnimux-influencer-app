@@ -14,6 +14,8 @@ const EXPLORE_CATEGORY_ALIASES = new Map<string, CaptionCategory>([
   ['国风', 'guofeng'],
   ['甜妹互动', 'sweet'],
   ['变装卡点', 'change'],
+  ['vibe_transform', 'change'],
+  ['氛围变装', 'change'],
   ['女团', 'kpop'],
   ['妆造美学', 'beauty'],
   ['质感穿搭', 'outfit'],
