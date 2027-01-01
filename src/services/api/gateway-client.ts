@@ -86,6 +86,9 @@ import type {
 
 export type { ResearchVideoGatewayDto as ResearchVideoResponseDto, ResearchVideoVariantDto };
 
+// The gateway reads, probes and stores a validated video copy before returning a task ID.
+const VIDEO_UPSCALE_SUBMIT_TIMEOUT_MS = 300_000;
+
 export class GatewayError extends Error {
   code: string;
   status: number;
@@ -786,10 +789,12 @@ export const gatewayApi = {
       encodedModel !== payload.model
         ? { ...payload, model: encodedModel, surface: payload.surface ?? 'app' }
         : { ...payload, surface: payload.surface ?? 'app' };
-    return requestJson<InfluencerTask>('/api/influencer/v1/upscales', token, {
-      method: 'POST',
-      body: JSON.stringify(outgoing),
-    });
+    return requestJson<InfluencerTask>(
+      '/api/influencer/v1/upscales',
+      token,
+      { method: 'POST', body: JSON.stringify(outgoing) },
+      payload.media_type === 'video' ? { timeoutMs: VIDEO_UPSCALE_SUBMIT_TIMEOUT_MS } : undefined,
+    );
   },
 
   listTasks(token: string, page: number = 1, pageSize: number = 20, kind?: TaskKind) {

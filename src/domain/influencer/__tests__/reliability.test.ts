@@ -1,8 +1,8 @@
 import { readModuleOrSplitSource } from './repo-source';
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, jest } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
-import { GatewayError } from '../../../services/api/gateway-client';
+import { GatewayError, gatewayApi } from '../../../services/api/gateway-client';
 import {
   MAX_HIDDEN_WORK_IDS,
   RequestTimeoutError,
@@ -69,6 +69,60 @@ describe('network-resilience & session preservation', () => {
     }
     expect(isRequestTimeoutError(callerAbortCaught)).toBe(false);
     expect((callerAbortCaught as Error).name).toBe('AbortError');
+  });
+
+  it('allows slow video upscale preparation while keeping video and image submissions bounded', async () => {
+    jest.useFakeTimers();
+    let calls = 0;
+    let responseDelay = 42_000;
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        calls++;
+        const timer = setTimeout(() => {
+          resolve(Response.json({ success: true, data: { task_id: 'accepted', status: 'queued' } }));
+        }, responseDelay);
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(new Error('Aborted'));
+          },
+          { once: true },
+        );
+      })) as typeof fetch;
+
+    try {
+      const video = { media_type: 'video' as const, model: 'volc-video-upscale-gen' };
+      for (const source of [
+        { request_id: 'up-uploaded', video_url: 'https://media.example.com/clip.mp4' },
+        { request_id: 'up-reused', source_task_id: 'work' },
+      ]) {
+        const pending = gatewayApi.createUpscale('', { ...video, ...source });
+        jest.advanceTimersByTime(responseDelay);
+        expect((await pending).task_id).toBe('accepted');
+      }
+
+      const image = gatewayApi.createUpscale('', {
+        media_type: 'image',
+        model: 'volc-image-upscale',
+        request_id: 'up-image',
+        source_task_id: 'photo',
+      });
+      jest.advanceTimersByTime(responseDelay);
+      await expect(image).rejects.toMatchObject({ status: 408, code: 'request_timeout' });
+
+      responseDelay = 310_000;
+      const stalled = gatewayApi.createUpscale('', {
+        ...video,
+        request_id: 'up-stalled',
+        source_task_id: 'work',
+      });
+      jest.advanceTimersByTime(responseDelay);
+      await expect(stalled).rejects.toMatchObject({ status: 408, code: 'request_timeout' });
+      expect(calls).toBe(4);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('caps upload concurrency and preserves deterministic index ordering', async () => {
