@@ -73,17 +73,22 @@ describe('work caption matching', () => {
     const exploreTemplate = { id: 'selected', category: 'jazz', title: '暖光律动' };
     const pending = video({ status: 'queued', video_uri: undefined, exploreTemplate, input: { prompt: 'private' } });
     expect(serializeCachedTasksSnapshot([pending])).toHaveLength(0);
-    const json = JSON.stringify(serializePendingTemplateMetadata([pending]));
+    const initial = { [pending.task_id]: { title: pending.title, exploreTemplate, cover: 'private' } };
+    const json = JSON.stringify(serializePendingTemplateMetadata([pending], initial));
     expect(json).not.toContain('private');
-    const restored = parsePendingTemplateMetadata(JSON.parse(json));
+    let restored = parsePendingTemplateMetadata(JSON.parse(json));
+    const preparing = video({ artifact_status: 'pending', video_uri: undefined });
+    for (const page of [[preparing], [], [video({ task_id: 'other' })]]) {
+      const synced = mergeLocalVideoTaskMetadata(page, restored);
+      restored = parsePendingTemplateMetadata(serializePendingTemplateMetadata(synced, restored));
+      expect(restored[pending.task_id]?.exploreTemplate).toEqual(exploreTemplate);
+    }
     const [finished] = mergeLocalVideoTaskMetadata([video()], restored);
-    expect(matchCaptionCategory(finished!, [])).toBe('jazz');
-    expect(serializePendingTemplateMetadata([finished!])).toEqual([]);
-    expect(serializePendingTemplateMetadata([
-      { ...pending, storage_origin: 'local' },
-      { ...pending, submission_phase: 'creating' },
-      { ...pending, status: 'failed' },
-    ])).toEqual([]);
+    if (!finished) throw new Error('Expected a completed work');
+    expect(matchCaptionCategory(finished, [])).toBe('jazz');
+    expect(serializePendingTemplateMetadata([finished], restored)).toEqual([]);
+    expect(serializePendingTemplateMetadata([{ ...pending, status: 'failed' }], restored)).toEqual([]);
+    expect(serializePendingTemplateMetadata([pending], {})).toEqual([]);
     expect(parsePendingTemplateMetadata([null, {}, { task_id: 'work-1', exploreTemplate: {} }])).toEqual({});
     expect(parsePendingTemplateMetadata(undefined)).toEqual({});
   });

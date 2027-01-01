@@ -1,5 +1,5 @@
 import type { AccountStorageScope } from './identity-scope';
-import { isActiveTaskStatus, type LocalTaskMetadata } from './live-adapters';
+import type { LocalTaskMetadata } from './live-adapters';
 import { isLocalImportedTask } from './local-works';
 import { inferSaveFileExtension, isDirectHttpMediaUrl } from './media-save';
 import { isOptimisticTask } from './optimistic-tasks';
@@ -43,14 +43,22 @@ export interface WorkMediaCacheManifest {
   pendingTemplateMetadata?: Record<string, LocalTaskMetadata>;
 }
 
-// Pending tasks are never playable cache entries. Keep only their template
-// association until a live refresh can attach it to the completed work.
-export function serializePendingTemplateMetadata(tasks: readonly InfluencerTask[]) {
-  return tasks
-    .filter((task) => task.kind === 'video' && task.exploreTemplate?.id &&
-      isActiveTaskStatus(task.status) && !isOptimisticTask(task) && !isLocalImportedTask(task))
-    .slice(0, WORK_MEDIA_CACHE_MAX_SNAPSHOT_TASKS)
-    .map(({ task_id, title, exploreTemplate }) => ({ task_id, title, exploreTemplate }));
+// A refreshed page can omit submitted videos or mark them succeeded before
+// the media is ready. Hand off to the playable snapshot only once it actually
+// contains the association. A page miss is not a deletion.
+export function serializePendingTemplateMetadata(
+  tasks: readonly InfluencerTask[],
+  byTaskId: Readonly<Record<string, LocalTaskMetadata>>,
+  completed = serializeCachedTasksSnapshot(tasks),
+) {
+  const resolved = new Set(completed.filter((task) => task.exploreTemplate).map((task) => task.task_id));
+  for (const task of tasks) {
+    if (task.status === 'failed' || task.status === 'failed_credits') resolved.add(task.task_id);
+  }
+  return Object.entries(byTaskId)
+    .filter(([id, meta]) => meta.exploreTemplate?.id && !resolved.has(id))
+    .slice(-WORK_MEDIA_CACHE_MAX_SNAPSHOT_TASKS)
+    .map(([id, { title, exploreTemplate }]) => ({ task_id: id, title, exploreTemplate }));
 }
 
 export function parsePendingTemplateMetadata(value: unknown): Record<string, LocalTaskMetadata> {

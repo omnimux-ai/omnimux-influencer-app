@@ -41,7 +41,8 @@ const MANIFEST_DEBOUNCE_MS = 800;
 
 const inFlightDownloads = new Map<string, Promise<WorkMediaCacheFileRecord | null>>();
 const pendingManifestTimers = new Map<AccountStorageScope, ReturnType<typeof setTimeout>>();
-const pendingManifestBuilders = new Map<AccountStorageScope, () => WorkMediaCacheManifest>();
+type ManifestWrite = Required<WorkMediaCacheManifest>;
+const pendingManifestBuilders = new Map<AccountStorageScope, () => ManifestWrite>();
 
 function getScopeCacheDir(scope: AccountStorageScope): Directory {
   return new Directory(Paths.cache, WORK_MEDIA_CACHE_DIR_NAME, scope);
@@ -298,18 +299,21 @@ export async function loadWorkMediaCache(
 
 export async function saveWorkMediaCacheManifest(
   scope: AccountStorageScope,
-  manifest: WorkMediaCacheManifest,
+  manifest: ManifestWrite,
 ): Promise<void> {
   if (!isLiveAccountScope(scope)) {
     return;
   }
   cancelScheduledWorkMediaCacheManifest(scope);
   try {
+    const cachedTasks = serializeCachedTasksSnapshot(manifest.cachedTasks);
     const payload = JSON.stringify({
       version: 1,
       entries: manifest.entries,
-      cachedTasks: serializeCachedTasksSnapshot(manifest.cachedTasks),
-      pendingTemplates: serializePendingTemplateMetadata(manifest.cachedTasks),
+      cachedTasks,
+      pendingTemplates: serializePendingTemplateMetadata(
+        manifest.cachedTasks, manifest.pendingTemplateMetadata, cachedTasks,
+      ),
     });
 
     if (Platform.OS === 'web') {
@@ -326,7 +330,7 @@ export async function saveWorkMediaCacheManifest(
 
 export function scheduleSaveWorkMediaCacheManifest(
   scope: AccountStorageScope,
-  buildManifest: () => WorkMediaCacheManifest,
+  buildManifest: () => ManifestWrite,
   delayMs: number = MANIFEST_DEBOUNCE_MS,
 ): void {
   if (!isLiveAccountScope(scope)) {
