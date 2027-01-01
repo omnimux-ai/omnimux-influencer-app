@@ -284,6 +284,7 @@ describe('explore catalog adapter', () => {
       fps: 24,
       cover: 'https://omnimux.ai/thumb.webp',
       sourceKind: 'explore',
+      exploreTemplate: { id: 'tpl_gala', title: '财阀千金晚宴回眸', category: 'jazz' },
     });
 
     expect(
@@ -309,6 +310,7 @@ describe('explore catalog adapter', () => {
       fps: 24,
       cover: 'https://omnimux.ai/thumb.webp',
       sourceKind: 'mock',
+      exploreTemplate: { id: 'tpl_gala', title: '财阀千金晚宴回眸', category: 'jazz' },
     });
 
     expect(

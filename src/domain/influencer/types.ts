@@ -238,6 +238,13 @@ export interface TaskArtifact {
   content_url?: string;
 }
 
+/** Local metadata from the template actually selected for this video. */
+export interface ExploreTemplateSource {
+  id: string;
+  title: string;
+  category?: string;
+}
+
 export interface GatewayTaskInput {
   mode?: MotionMode | StylingPromptMode;
   prompt?: string;
@@ -315,6 +322,7 @@ export interface InfluencerTask {
   media_width?: number;
   media_height?: number;
   mock_cover_key?: 'kpop' | 'knit' | 'beach' | 'gala';
+  exploreTemplate?: ExploreTemplateSource;
 }
 
 export interface MediaVideoMeta {
@@ -342,6 +350,7 @@ export interface MediaVideoMeta {
   mediaExpiresAt?: string;
   sourceImportId?: string;
   recTraceId?: string;
+  exploreTemplate?: ExploreTemplateSource;
 }
 
 export interface RefImageItem {
