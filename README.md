@@ -31,6 +31,8 @@
 
 ## 2. 目录结构概览
 
+国内版开发参考：[单条成片直达抖音发布页与官方链接索引](./docs/douyin-direct-publish.md)（调研，尚未接入）及[项目 Skill](./.agents/skills/douyin-direct-publish/SKILL.md)。
+
 ```text
 omnimux-influencer-app/
 ├── app/                        # Expo Router 页面路由（平铺 Stack 导航）
