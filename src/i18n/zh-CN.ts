@@ -1150,14 +1150,13 @@ export const ZH_CN_MESSAGES = {
 
   // Character Design
   'charDesign.title': '角色设计',
-  'charDesign.uploadRef': '上传参考图',
+  'charDesign.uploadRef': '导入参考',
   'charDesign.changeRef': '更换参考图',
   'charDesign.removeRef': '移除参考图',
-  'charDesign.uploadRefTitle': '上传参考图',
-  'charDesign.changeRefTitle': '更换参考图',
+  'charDesign.uploadRefTitle': '导入人物参考',
+  'charDesign.changeRefTitle': '更换人物参考',
   'charDesign.loadSampleRef': '使用示例参考图',
   'charDesign.sampleRefLoaded': '已载入示例参考图',
-  'charDesign.refLoaded': '已载入参考图',
   'charDesign.refRemoved': '已移除参考图',
   'charDesign.randomA11y': '随机组合',
   'charDesign.presetsA11y': '灵感预设',

@@ -28,17 +28,14 @@ import { GradientScrim } from '@/components/ui/GradientScrim';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import type { AppLocale } from '@/domain/influencer/app-edition';
 import {
-  CN_CHARACTER_CLOUD_SLOTS,
   getCnCharacterCategoryThumbRatio,
   type CharacterDesignCloudRef,
-  type CnCharacterCloudSlot,
 } from '@/domain/influencer/character-design-cn';
 import {
   getCharacterCategoryLabel,
   getCharacterOptionLabel,
   type CharacterDesignCategory,
   type CharacterDesignOption,
-  type CharacterDesignTaxonomy,
 } from '@/domain/influencer/character-design-taxonomy';
 import {
   computeCharacterOverviewBoardSize,
@@ -48,7 +45,7 @@ import type { CharacterDesignDraftState } from '@/domain/influencer/character-de
 import type { useT } from '@/i18n';
 import { COLORS } from '@/theme/tokens';
 import type { useThemeAccent } from '@/theme/use-theme-accent';
-import { resolveCnLocalCharacterOptionImage } from './CharacterDesignHelpers';
+import { resolveCnLocalCharacterOptionImage, type SelectedTraitEntry } from './CharacterDesignHelpers';
 import { characterDesignStyles as styles } from './styles';
 
 const PIP_SCRIM_STOPS = [
@@ -56,11 +53,6 @@ const PIP_SCRIM_STOPS = [
   { offset: '55%', color: COLORS.bgApp, opacity: 0.36 },
   { offset: '100%', color: COLORS.bgApp, opacity: 0.72 },
 ] as const;
-
-export interface SelectedTraitEntry {
-  cat: CharacterDesignCategory;
-  opt: CharacterDesignOption;
-}
 
 export type CharacterDesignPreviewTarget =
   | { kind: 'option'; catId: string; optId: string }
@@ -70,10 +62,8 @@ export interface CharacterDesignStageProps {
   accent: ReturnType<typeof useThemeAccent>;
   t: ReturnType<typeof useT>;
   locale: AppLocale;
-  apiBaseUrl: string;
   isCnDomestic: boolean;
   draft: CharacterDesignDraftState;
-  taxonomy: CharacterDesignTaxonomy;
   firstCategoryId: string;
   selectedEntries: SelectedTraitEntry[];
   previewTarget: CharacterDesignPreviewTarget | null;
@@ -98,9 +88,8 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     locale,
     isCnDomestic,
     draft,
-    taxonomy,
     firstCategoryId,
-    selectedEntries,
+    selectedEntries: selectedBarItems,
     previewTarget,
     previewCategory,
     previewOption,
@@ -354,93 +343,7 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
       ? (MEDIA_ASSETS.starmiroPetCat as number)
       : getCharacterDesignOverviewAsset();
 
-  const activeCloudEntries: { slot: CnCharacterCloudSlot; ref: CharacterDesignCloudRef }[] = [];
-  if (isCnDomestic && draft.cloudRefs) {
-    for (const slot of CN_CHARACTER_CLOUD_SLOTS) {
-      const ref = draft.cloudRefs[slot];
-      if (ref) activeCloudEntries.push({ slot, ref });
-    }
-  }
-
-  type SelectedBarItem =
-    | {
-        kind: 'thumb';
-        key: string;
-        catId: string;
-        a11yLabel: string;
-        source: string | number;
-        isContain: boolean;
-        contentPosition: 'top' | 'center';
-        isSquare: boolean;
-        swatch?: string;
-      }
-    | {
-        kind: 'chip';
-        key: string;
-        catId: string;
-        a11yLabel: string;
-        label: string;
-        swatch?: string;
-      };
-
-  const selectedBarItems: SelectedBarItem[] = [];
-  for (const entry of activeCloudEntries) {
-    const cat = taxonomy.categories.find((c) => c.id === entry.slot);
-    const isContain = entry.slot === 'costume' || entry.slot === 'accessory';
-    selectedBarItems.push({
-      kind: 'thumb',
-      key: `cloud:${entry.slot}:${entry.ref.assetId}`,
-      catId: entry.slot,
-      a11yLabel: t('charDesign.editTraitA11y', {
-        cat: cat ? getCharacterCategoryLabel(cat, locale) : entry.slot,
-        val: entry.ref.title,
-      }),
-      source: entry.ref.thumbUrl ?? entry.ref.imageUrl,
-      isContain,
-      contentPosition: isContain ? 'center' : 'top',
-      isSquare: false,
-    });
-  }
-  for (const item of selectedEntries) {
-    const localSrc = isCnDomestic
-      ? resolveCnLocalCharacterOptionImage(item.cat.id, item.opt.id)
-      : undefined;
-    const pickSource =
-      localSrc ??
-      (item.opt.imageUrl
-        ? resolveCharacterDesignMediaSource(item.opt.imageUrl) ?? item.opt.imageUrl
-        : undefined);
-    const label = getCharacterOptionLabel(item.opt, locale);
-    const a11yLabel = t('charDesign.editTraitA11y', {
-      cat: getCharacterCategoryLabel(item.cat, locale),
-      val: label,
-    });
-    if (pickSource) {
-      selectedBarItems.push({
-        kind: 'thumb',
-        key: `${item.cat.id}:${item.opt.id}`,
-        catId: item.cat.id,
-        a11yLabel,
-        source: pickSource,
-        isContain: false,
-        contentPosition: localSrc ? 'center' : 'top',
-        isSquare:
-          isCnDomestic && getCnCharacterCategoryThumbRatio(item.cat.id) === 'square',
-        ...(isCnDomestic && item.opt.swatch ? { swatch: item.opt.swatch } : {}),
-      });
-    } else {
-      selectedBarItems.push({
-        kind: 'chip',
-        key: `${item.cat.id}:${item.opt.id}`,
-        catId: item.cat.id,
-        a11yLabel,
-        label,
-        ...(item.opt.swatch ? { swatch: item.opt.swatch } : {}),
-      });
-    }
-  }
-
-  const totalSelectedCount = selectedEntries.length + activeCloudEntries.length;
+  const totalSelectedCount = selectedBarItems.length;
   const hasAnything =
     totalSelectedCount > 0 ||
     Boolean(draft.refPhoto) ||
@@ -456,13 +359,11 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
   return (
     <View key="stage-overview" style={styles.stageArea}>
       {draft.refPhoto ? (
-        <Image
+        <AmbientMediaImage
           key="overview-ref-photo"
           source={draft.refPhoto.uri}
           accessibilityLabel={t('charDesign.refThumbLabel')}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-          contentPosition="top"
+          fit="ambient-contain"
           cachePolicy="disk"
         />
       ) : isPortraitOverview ? (
@@ -606,7 +507,11 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
         >
           {selectedBarItems.length > 0 ? (
             selectedBarItems.map((item) => {
-              if (item.kind === 'thumb') {
+              const a11yLabel = t('charDesign.editTraitA11y', {
+                cat: getCharacterCategoryLabel(item.cat, locale),
+                val: item.label,
+              });
+              if (item.source !== undefined) {
                 const pickBundled =
                   typeof item.source === 'number' ||
                   isCharacterDesignBundledSource(item.source);
@@ -614,10 +519,10 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
                   <SpringPressable
                     key={item.key}
                     accessibilityRole="button"
-                    accessibilityLabel={item.a11yLabel}
+                    accessibilityLabel={a11yLabel}
                     hitSlop={item.isSquare ? undefined : { left: 4, right: 4 }}
                     haptic
-                    onPress={() => onJumpCategory(item.catId)}
+                    onPress={() => onJumpCategory(item.cat.id)}
                     style={
                       item.isSquare ? styles.miniPickCardSquare : styles.miniPickCard
                     }
@@ -626,7 +531,7 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
                       source={item.source}
                       fit={item.isContain ? 'ambient-contain' : 'cover'}
                       contentPosition={item.contentPosition}
-                      allowSlightHorizontalCover={item.catId === 'costume'}
+                      allowSlightHorizontalCover={item.cat.id === 'costume'}
                       blurRadius={8}
                       loadingPlaceholder={pickBundled ? 'none' : 'shimmer'}
                       transition={pickBundled ? 0 : 120}
@@ -650,9 +555,9 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
                 <SpringPressable
                   key={item.key}
                   accessibilityRole="button"
-                  accessibilityLabel={item.a11yLabel}
+                  accessibilityLabel={a11yLabel}
                   haptic
-                  onPress={() => onJumpCategory(item.catId)}
+                  onPress={() => onJumpCategory(item.cat.id)}
                   style={styles.traitChipBtn}
                 >
                   {item.swatch ? (

@@ -514,7 +514,7 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
           accessibilityRole="adjustable"
           accessibilityLabel={t('scrubber.sliderA11y')}
         >
-          <View style={styles.filmstripCells}>
+          <View pointerEvents="none" style={styles.filmstripCells}>
             {sampleFramesToRender.map((frame, index) => (
               <View key={`${index}-${frame.timeSec}`} style={styles.filmstripCell}>
                 {frame.thumbnail || frame.uri || video.cover ? (

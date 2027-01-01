@@ -1,45 +1,34 @@
 import { Image } from 'expo-image';
 import { Gem, Lock, Unlock, X } from 'lucide-react-native';
-import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import {
-  isCharacterDesignBundledSource,
-  resolveCharacterDesignMediaSource,
-} from '@/assets/character-design-media';
+import { isCharacterDesignBundledSource } from '@/assets/character-design-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { CharacterReferenceSheet } from '@/components/remake/StyleReferenceSheet';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
+import type { LikenessConsentGate } from '@/components/ui/LikenessConsentSheet';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import type { AppLocale } from '@/domain/influencer/app-edition';
-import {
-  CN_CHARACTER_CLOUD_SLOTS,
-  CN_CHARACTER_DESIGN_PRESETS,
-  getCnCharacterCategoryThumbRatio,
-  type CharacterDesignCloudRef,
-  type CnCharacterCloudSlot,
-} from '@/domain/influencer/character-design-cn';
+import { CN_CHARACTER_DESIGN_PRESETS } from '@/domain/influencer/character-design-cn';
 import {
   CHARACTER_DESIGN_PRESETS,
   getCharacterCategoryLabel,
   getCharacterCategoryShortLabel,
-  getCharacterOptionLabel,
   getCharacterPresetName,
   getCharacterTierLabel,
-  type CharacterDesignCategory,
   type CharacterDesignPreset,
   type CharacterDesignTaxonomy,
 } from '@/domain/influencer/character-design-taxonomy';
-import type { CharacterDesignDraftState } from '@/domain/influencer/character-design-state';
+import type { CharacterDesignDraftState, CharacterReferenceImage } from '@/domain/influencer/character-design-state';
 import type { useT } from '@/i18n';
 import { COLORS } from '@/theme/tokens';
 import type { useThemeAccent } from '@/theme/use-theme-accent';
 import {
   formatCharacterCredits,
   getPresetPreviewAsset,
-  resolveCnLocalCharacterOptionImage,
+  type SelectedTraitEntry,
 } from './CharacterDesignHelpers';
-import type { SelectedTraitEntry } from './CharacterDesignStage';
 import { characterDesignStyles as styles } from './styles';
 
 export type CharacterDesignSheetKind = 'summary' | 'confirm' | 'photo' | 'presets' | null;
@@ -51,20 +40,19 @@ export interface CharacterDesignSheetsProps {
   dataMode: 'mock' | 'live';
   isCnDomestic: boolean;
   taxonomy: CharacterDesignTaxonomy;
-  orderedCategories: CharacterDesignCategory[];
   draft: CharacterDesignDraftState;
   selectedEntries: SelectedTraitEntry[];
   activeSheet: CharacterDesignSheetKind;
   quotedCredits: number;
   submitting: boolean;
-  likenessConsentSheet: ReactNode;
+  likenessConsent: LikenessConsentGate;
   onClose: () => void;
   onJumpCategory: (catId: string) => void;
   onToggleLock: (catId: string) => void;
   onClearCategory: (catId: string) => void;
   onResetAll: () => void;
   onConfirmGenerate: () => void;
-  onPickFromAlbum: () => void;
+  onApplyReference: (image: CharacterReferenceImage) => void;
   onTakePhoto: () => void;
   onLoadSampleRef: () => void;
   onRemoveRefPhoto: () => void;
@@ -79,20 +67,19 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
     dataMode,
     isCnDomestic,
     taxonomy,
-    orderedCategories,
     draft,
     selectedEntries,
     activeSheet,
     quotedCredits,
     submitting,
-    likenessConsentSheet,
+    likenessConsent,
     onClose,
     onJumpCategory,
     onToggleLock,
     onClearCategory,
     onResetAll,
     onConfirmGenerate,
-    onPickFromAlbum,
+    onApplyReference,
     onTakePhoto,
     onLoadSampleRef,
     onRemoveRefPhoto,
@@ -104,18 +91,12 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
     ? getCharacterTierLabel(activeTierMeta, locale)
     : draft.tier;
 
-  const activeCloudEntries: { slot: CnCharacterCloudSlot; ref: CharacterDesignCloudRef }[] = [];
-  if (isCnDomestic && draft.cloudRefs) {
-    for (const slot of CN_CHARACTER_CLOUD_SLOTS) {
-      const ref = draft.cloudRefs[slot];
-      if (ref) activeCloudEntries.push({ slot, ref });
-    }
+  const selectedByCategory = new Map<string, SelectedTraitEntry[]>();
+  for (const entry of selectedEntries) {
+    const group = selectedByCategory.get(entry.cat.id);
+    if (group) group.push(entry);
+    else selectedByCategory.set(entry.cat.id, [entry]);
   }
-
-  const pickedCats = orderedCategories.filter(
-    (cat) => (draft.selection[cat.id]?.length ?? 0) > 0,
-  );
-  const hasAnySummary = pickedCats.length > 0 || activeCloudEntries.length > 0;
 
   const confirmVisuals: {
     key: string;
@@ -136,38 +117,13 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
       contentPosition: 'top',
     });
   }
-  for (const entry of activeCloudEntries) {
-    const isContain = entry.slot === 'costume' || entry.slot === 'accessory';
+  for (const entry of selectedEntries) {
+    if (entry.source === undefined) continue;
     confirmVisuals.push({
-      key: `cloud:${entry.slot}:${entry.ref.assetId}`,
-      source: entry.ref.thumbUrl ?? entry.ref.imageUrl,
-      label: entry.ref.title,
-      isContain,
-      contentPosition: isContain ? 'center' : 'top',
-      allowSlightHorizontalCover: entry.slot === 'costume',
+      ...entry,
+      source: entry.source,
+      allowSlightHorizontalCover: entry.cat.id === 'costume',
     });
-  }
-  for (const item of selectedEntries) {
-    const localSrc = isCnDomestic
-      ? resolveCnLocalCharacterOptionImage(item.cat.id, item.opt.id)
-      : undefined;
-    const resolved =
-      localSrc ??
-      (item.opt.imageUrl
-        ? resolveCharacterDesignMediaSource(item.opt.imageUrl) ?? item.opt.imageUrl
-        : undefined);
-    if (resolved) {
-      confirmVisuals.push({
-        key: `${item.cat.id}:${item.opt.id}`,
-        source: resolved,
-        label: getCharacterOptionLabel(item.opt, locale),
-        isContain: false,
-        contentPosition: localSrc ? 'center' : 'top',
-        isSquare:
-          isCnDomestic && getCnCharacterCategoryThumbRatio(item.cat.id) === 'square',
-        ...(isCnDomestic && item.opt.swatch ? { swatch: item.opt.swatch } : {}),
-      });
-    }
   }
 
   const presets = isCnDomestic ? CN_CHARACTER_DESIGN_PRESETS : CHARACTER_DESIGN_PRESETS;
@@ -206,75 +162,14 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
             </View>
           ) : null}
 
-          {!hasAnySummary ? (
+          {selectedByCategory.size === 0 ? (
             <View style={styles.specRow}>
               <Text style={styles.specLabel}>{t('charDesign.summaryEmpty')}</Text>
             </View>
           ) : (
             <>
-              {activeCloudEntries.map((entry) => {
-                const cat = orderedCategories.find((c) => c.id === entry.slot);
-                const catLabel = cat ? getCharacterCategoryLabel(cat, locale) : entry.slot;
-                const isLocked = Boolean(draft.locks[entry.slot]);
-                return (
-                  <View key={`cloud:${entry.slot}`} style={styles.summaryEditRow}>
-                    <SpringPressable
-                      accessibilityRole="button"
-                      haptic
-                      onPress={() => {
-                        onJumpCategory(entry.slot);
-                        onClose();
-                      }}
-                      containerStyle={styles.summaryEditMainWrap}
-                      style={styles.summaryEditMain}
-                    >
-                      <Text style={styles.summaryEditCat}>{catLabel}</Text>
-                      <View style={styles.summaryEditVals}>
-                        <Text style={styles.summaryEditValText}>{entry.ref.title}</Text>
-                      </View>
-                    </SpringPressable>
-
-                    <View style={styles.summaryEditActions}>
-                      <SpringPressable
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          isLocked
-                            ? t('charDesign.unlockDimA11y', { label: catLabel })
-                            : t('charDesign.lockDimA11y', { label: catLabel })
-                        }
-                        accessibilityState={{ selected: isLocked }}
-                        haptic
-                        onPress={() => onToggleLock(entry.slot)}
-                        style={[
-                          styles.lockBtn,
-                          isLocked && {
-                            backgroundColor: accent.container,
-                            borderColor: accent.border,
-                          },
-                        ]}
-                      >
-                        {isLocked ? (
-                          <Lock size={15} color={accent.primary} strokeWidth={2} />
-                        ) : (
-                          <Unlock size={15} color={COLORS.textSecondary} strokeWidth={2} />
-                        )}
-                      </SpringPressable>
-                      <SpringPressable
-                        accessibilityRole="button"
-                        accessibilityLabel={t('charDesign.removeDimA11y', { label: catLabel })}
-                        haptic
-                        onPress={() => onClearCategory(entry.slot)}
-                        style={styles.lockBtn}
-                      >
-                        <X size={15} color={COLORS.textSecondary} strokeWidth={2} />
-                      </SpringPressable>
-                    </View>
-                  </View>
-                );
-              })}
-
-              {pickedCats.map((cat) => {
-                const vals = draft.selection[cat.id] ?? [];
+              {Array.from(selectedByCategory.values(), (entries) => {
+                const cat = entries[0].cat;
                 const isLocked = Boolean(draft.locks[cat.id]);
                 const catLabel = getCharacterCategoryLabel(cat, locale);
                 return (
@@ -291,28 +186,22 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
                     >
                       <Text style={styles.summaryEditCat}>{catLabel}</Text>
                       <View style={styles.summaryEditVals}>
-                        {vals.map((vid) => {
-                          const opt = cat.options.find((o) => o.id === vid);
-                          if (!opt) return null;
-                          return (
-                            <View
-                              key={vid}
-                              style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
-                            >
-                              {opt.swatch ? (
-                                <View
-                                  style={[
-                                    styles.inlineSwatch,
-                                    { backgroundColor: opt.swatch },
-                                  ]}
-                                />
-                              ) : null}
-                              <Text style={styles.summaryEditValText}>
-                                {getCharacterOptionLabel(opt, locale)}
-                              </Text>
-                            </View>
-                          );
-                        })}
+                        {entries.map((item) => (
+                          <View
+                            key={item.key}
+                            style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+                          >
+                            {item.swatch ? (
+                              <View
+                                style={[
+                                  styles.inlineSwatch,
+                                  { backgroundColor: item.swatch },
+                                ]}
+                              />
+                            ) : null}
+                            <Text style={styles.summaryEditValText}>{item.label}</Text>
+                          </View>
+                        ))}
                       </View>
                     </SpringPressable>
 
@@ -438,32 +327,21 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
                 <Text style={styles.summaryVal}>{activeTierLabel}</Text>
               </View>
             ) : null}
-            {activeCloudEntries.map((entry) => {
-              const cat = orderedCategories.find((c) => c.id === entry.slot);
-              return (
-                <View key={`cloud:${entry.slot}`} style={styles.summaryPair}>
-                  <Text style={styles.summaryCat}>
-                    {cat ? getCharacterCategoryShortLabel(cat, locale) : entry.slot}
-                  </Text>
-                  <Text style={styles.summaryVal}>{entry.ref.title}</Text>
-                </View>
-              );
-            })}
             {selectedEntries.map((item) => (
-              <View key={`${item.cat.id}:${item.opt.id}`} style={styles.summaryPair}>
+              <View key={item.key} style={styles.summaryPair}>
                 <Text style={styles.summaryCat}>
                   {getCharacterCategoryShortLabel(item.cat, locale)}
                 </Text>
-                {item.opt.swatch ? (
+                {item.swatch ? (
                   <View
                     style={[
                       styles.inlineSwatch,
-                      { backgroundColor: item.opt.swatch },
+                      { backgroundColor: item.swatch },
                     ]}
                   />
                 ) : null}
                 <Text style={styles.summaryVal}>
-                  {getCharacterOptionLabel(item.opt, locale)}
+                  {item.label}
                 </Text>
               </View>
             ))}
@@ -480,41 +358,40 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
         </View>
       </BottomSheetModal>
 
-      <BottomSheetModal
+      <CharacterReferenceSheet
         visible={activeSheet === 'photo'}
-        title={
-          draft.refPhoto ? t('charDesign.changeRefTitle') : t('charDesign.uploadRefTitle')
-        }
-        presentation="overlay"
+        title={draft.refPhoto ? t('charDesign.changeRefTitle') : t('charDesign.uploadRefTitle')}
         onClose={onClose}
-        overlay={likenessConsentSheet}
-      >
-        <View style={styles.sheetGap}>
-          <InkButton label={t('common.pickFromAlbum')} onPress={onPickFromAlbum} />
-          <InkButton
-            label={t('styling.takePhotoNow')}
-            variant="secondary"
-            onPress={onTakePhoto}
-          />
-          {dataMode === 'mock' ? (
+        onApply={onApplyReference}
+        overlay={likenessConsent.sheet}
+        ensureConsent={likenessConsent.ensureConsent}
+        sourceActions={
+          <View style={styles.sheetGap}>
             <InkButton
-              label={t('charDesign.loadSampleRef')}
+              label={t('styling.takePhotoNow')}
               variant="secondary"
-              onPress={onLoadSampleRef}
+              onPress={onTakePhoto}
             />
-          ) : null}
-          {draft.refPhoto ? (
-            <InkButton
-              label={t('charDesign.removeRef')}
-              variant="secondary"
-              onPress={() => {
-                onRemoveRefPhoto();
-                onClose();
-              }}
-            />
-          ) : null}
-        </View>
-      </BottomSheetModal>
+            {dataMode === 'mock' ? (
+              <InkButton
+                label={t('charDesign.loadSampleRef')}
+                variant="secondary"
+                onPress={onLoadSampleRef}
+              />
+            ) : null}
+            {draft.refPhoto ? (
+              <InkButton
+                label={t('charDesign.removeRef')}
+                variant="secondary"
+                onPress={() => {
+                  onRemoveRefPhoto();
+                  onClose();
+                }}
+              />
+            ) : null}
+          </View>
+        }
+      />
 
       <BottomSheetModal
         visible={activeSheet === 'presets'}
