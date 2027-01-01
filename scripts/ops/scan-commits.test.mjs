@@ -90,6 +90,25 @@ test('scans renamed paths and merge resolutions with the private policy', (t) =>
   assert.ok(report.findings.every(({ rule, line }) => rule === 'private-supplier' && line === 1));
 });
 
+test('detects a merge that restores sensitive content removed from the baseline', (t) => {
+  const { cwd, git, commit, scanner } = fixture(t);
+  const historical = commit('Old version', 'restored.txt', `${MARKER} ${PRIVATE_MARKER}\n`);
+  git('rm', 'restored.txt');
+  const base = commit('Remove old data');
+  git('checkout', '-q', '-b', 'topic', historical);
+  commit('Unrelated branch change', 'other.txt', 'publishable');
+  git('merge', '--no-commit', '--no-ff', base);
+  git('restore', '--source=HEAD', '--staged', '--worktree', 'restored.txt');
+  const head = commit('Merge and restore file from topic parent');
+
+  assert.deepEqual(scanCommits({ base, head, cwd, scanner }).findings, [
+    { rule: 'gitleaks-synthetic-token', commit: head, line: 1 },
+  ]);
+  assert.deepEqual(scanCommits({ base, head, cwd, policy, privateOnly: true }).findings, [
+    { rule: 'private-supplier', commit: head, line: 1 },
+  ]);
+});
+
 test('allows existing history to be remediated without matching deleted content', (t) => {
   const { cwd, git, commit, scanner } = fixture(t);
   const base = commit('Historical configuration', 'remove.txt', MARKER);

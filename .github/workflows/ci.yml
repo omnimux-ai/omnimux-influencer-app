@@ -154,7 +154,10 @@ jobs:
           set -euo pipefail
           text="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '[.title, .body // ""] | join("\n")')"
           printf '%s' "$text" | node scripts/ops/check-pr-body.mjs --file -
-          printf '%s' "$text" | (cd "$RUNNER_TEMP" && gitleaks stdin --redact --no-banner --ignore-gitleaks-allow)
+          printf '%s' "$text" | (cd "$RUNNER_TEMP" && gitleaks stdin --redact --no-banner --ignore-gitleaks-allow) >/dev/null 2>&1 || {
+            echo '::error::PR text did not pass credential scanning'
+            exit 1
+          }
 
       - name: Scan introduced commits and messages
         env:
@@ -163,4 +166,8 @@ jobs:
         run: node scripts/ops/scan-commits.mjs "$SCAN_BASE" "$SCAN_HEAD"
 
       - name: Scan checked-out files
-        run: gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner
+        run: |
+          gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner >/dev/null 2>&1 || {
+            echo '::error::Checked-out files did not pass credential scanning'
+            exit 1
+          }

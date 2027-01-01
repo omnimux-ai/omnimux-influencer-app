@@ -16,7 +16,7 @@ function main() {
 
   const metadata = checkPrivateBoundary([pr.title, pr.body].join('\n'), policy);
   const { commits, findings } = scanCommits({
-    base: pr.base.sha, head: pr.head.sha, policy, privateOnly: true,
+    base: process.env.SCAN_BASE, head: pr.head.sha, policy, privateOnly: true,
   });
   if (metadata || findings.length) {
     console.error('Publication policy violation. Check proposed text and commits locally.');

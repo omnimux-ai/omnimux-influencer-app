@@ -34,13 +34,15 @@ test('trusted check binds the live PR, rejects missing policy, and never prints 
     };
     const result = spawnSync(process.execPath, [scanner], {
       cwd, input: JSON.stringify(pr), encoding: 'utf8',
-      env: { ...process.env, PUBLICATION_POLICY: configured, PR_NUMBER: '12', SCAN_HEAD: expected },
+      env: { ...process.env, PUBLICATION_POLICY: configured, PR_NUMBER: '12', SCAN_BASE: base, SCAN_HEAD: expected },
     });
     assert.equal(result.status, status);
     assert.doesNotMatch(result.stdout + result.stderr, new RegExp(marker));
   }
 
   check(0);
+  // The live base may have advanced past the trusted workflow checkout.
+  check(0, { base: { ref: 'main', sha: 'b'.repeat(40) } });
   check(1, { title: marker });
   check(1, { body: 'text\n' + marker });
   check(2, {}, '');

@@ -65,6 +65,7 @@ jobs:
       - name: Check private terms
         env:
           GH_TOKEN: ${{ github.token }}
+          SCAN_BASE: ${{ github.sha }}
           PUBLICATION_POLICY: ${{ secrets.PUBLICATION_POLICY }}
           PR_NUMBER: ${{ steps.target.outputs.number }}
           SCAN_HEAD: ${{ steps.target.outputs.head }}

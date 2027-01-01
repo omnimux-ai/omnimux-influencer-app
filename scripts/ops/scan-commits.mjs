@@ -39,10 +39,9 @@ function commitMessage(cwd, commit) {
 }
 
 function changedObjects(cwd, commit) {
-  // Combined diffs include merge resolutions. Blobs inherited unchanged from a parent
-  // are already covered by that parent's scan or the baseline.
+  // A merge can restore a file deleted from one parent by keeping the other parent's version.
   const fields = readGit(cwd, [
-    'diff-tree', '--root', '--diff-merges=combined', '--no-commit-id', '--raw', '--no-abbrev',
+    'diff-tree', '--root', '--diff-merges=separate', '--no-commit-id', '--raw', '--no-abbrev',
     '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', '-r', '-z', commit,
   ]).toString('utf8').split('\0');
   if (fields.pop() !== '' || fields.length % 2 !== 0) {
@@ -50,15 +49,9 @@ function changedObjects(cwd, commit) {
   }
   const changes = [];
   for (let i = 0; i < fields.length; i += 2) {
-    const header = fields[i];
-    const parents = /^:+/.exec(header)?.[0].length;
-    if (!parents) throw new Error('A changed Git object could not be identified.');
-    const data = header.slice(parents).split(' ');
-    const mode = data[parents];
-    const oid = data[2 * parents + 1];
-    if (data.length !== 2 * parents + 3 || !/^\d{6}$/.test(mode) || !SHA1.test(oid) || !fields[i + 1]) {
-      throw new Error('A changed Git object could not be identified.');
-    }
+    const header = /^:\d{6} (\d{6}) [0-9a-f]{40} ([0-9a-f]{40}) [A-Z]$/.exec(fields[i]);
+    if (!header || !fields[i + 1]) throw new Error('A changed Git object could not be identified.');
+    const [, mode, oid] = header;
     // Deletions contain no new data; submodules store a commit ID and have their own repository.
     if (mode !== '000000') changes.push({ path: fields[i + 1], oid: mode === '160000' ? null : oid });
   }
