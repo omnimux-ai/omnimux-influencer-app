@@ -1,317 +1,237 @@
-import { ChevronDown, ChevronUp, Copy } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ChevronLeft, Copy, Download, Ellipsis, RotateCcw, Undo2 } from 'lucide-react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Keyboard, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
-import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
-import type { InfluencerTask } from '@/domain/influencer/types';
 import {
-  buildWorkCaptions,
-  type CaptionPlatform,
-  type WorkCaption,
-} from '@/domain/influencer/work-caption';
-import {
-  CAPTION_CATEGORIES,
-  captionSourceTitle,
-  matchCaptionCategory,
-} from '@/domain/influencer/work-caption-match';
+  openAfterVideoSave, WORK_SHARE_TARGETS, workCaptionPresentation, type WorkShareTarget,
+} from '@/domain/influencer/work-post';
 import { useT } from '@/i18n';
-import { copyTextToClipboard } from '@/services/share/template-share-service';
+import { copyTextToClipboard, openExternalShareApp } from '@/services/share/template-share-service';
 import { useToastStore } from '@/stores/toast-store';
-import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { COLORS, RADII, SHARE_APP_TONES, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
+import type { WorkCaptionController } from './WorkCaptionAction';
 
 interface WorkCaptionSheetProps {
-  task: InfluencerTask;
+  mode: 'edit' | 'share';
+  caption: WorkCaptionController;
   onClose: () => void;
+  onSave: () => Promise<boolean>;
+  onSystemShare: () => void;
+  saved: boolean;
+  saving: boolean;
+  saveLabel: string;
+  saveNotice: ReactNode;
 }
 
-type CaptionField = keyof WorkCaption;
-type CopyTarget = CaptionField | 'all';
-
-function CaptionCopyButton({ label, onPress }: { label: string; onPress: () => void }) {
+function ShareDestinations({ onChoose, onSystemShare }: {
+  onChoose: (app: WorkShareTarget) => void;
+  onSystemShare: () => void;
+}) {
+  const t = useT();
+  if (Platform.OS === 'web') {
+    return <InkButton label={t('workCaption.systemShare')} variant="secondary" onPress={onSystemShare} />;
+  }
   return (
-    <SpringPressable
-      haptic
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={styles.copyField}
-    >
-      <Copy size={17} strokeWidth={1.8} color={COLORS.textSecondary} />
-    </SpringPressable>
+    <View style={styles.apps}>
+      {WORK_SHARE_TARGETS.map((app) => {
+        const tone = SHARE_APP_TONES[app.id];
+        const label = t(`workCaption.${app.id}`);
+        return (
+          <SpringPressable key={app.id} accessibilityRole="button" accessibilityLabel={label}
+            onPress={() => onChoose(app)} containerStyle={styles.flex} style={styles.app}>
+            <View style={[styles.badge, { backgroundColor: tone.bg }]}>
+              <Text allowFontScaling={false} style={[styles.glyph, { color: tone.fg }]}>{app.badgeText}</Text>
+            </View>
+            <Text style={styles.appLabel}>{label}</Text>
+          </SpringPressable>
+        );
+      })}
+      <SpringPressable accessibilityRole="button" accessibilityLabel={t('workCaption.systemShare')}
+        onPress={onSystemShare} containerStyle={styles.flex} style={styles.app}>
+        <View style={[styles.badge, { backgroundColor: SHARE_APP_TONES.system.bg }]}>
+          <Ellipsis size={23} color={SHARE_APP_TONES.system.fg} />
+        </View>
+        <Text style={styles.appLabel}>{t('common.more')}</Text>
+      </SpringPressable>
+    </View>
   );
 }
 
-export function WorkCaptionSheet({ task, onClose }: WorkCaptionSheetProps) {
+export function WorkCaptionSheet(props: WorkCaptionSheetProps) {
+  const { caption, onClose, onSave, saving, saved, saveNotice, mode } = props;
   const t = useT();
   const accent = useThemeAccent();
-  const showToast = useToastStore((state) => state.show);
-  const [source] = useState(() => {
-    const { works } = useWorkbenchStore.getState();
-    return {
-      category: matchCaptionCategory(task, works),
-      title: captionSourceTitle(task, works),
-    };
-  });
-  const [category, setCategory] = useState(source.category);
-  const [categoryOpen, setCategoryOpen] = useState(!source.category);
-  const [platform, setPlatform] = useState<CaptionPlatform>('douyin');
-  const [currentVariants, setCurrentVariants] = useState<Record<string, number>>({});
-  const [drafts, setDrafts] = useState<Record<string, Partial<WorkCaption>>>({});
-  const isXiaohongshu = platform === 'xiaohongshu';
-  const selectionKey = `${platform}:${category}`;
-  const variant = currentVariants[selectionKey] ?? 0;
-  const draftKey = `${selectionKey}:${variant}`;
-  const captions = useMemo(
-    () =>
-      category
-        ? buildWorkCaptions(category, category === source.category ? source.title : '', platform, task.task_id)
-        : [],
-    [category, platform, source, task.task_id],
-  );
-  const original = captions[variant];
-  const draft = original ? { ...original, ...drafts[draftKey] } : null;
-  const copying = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const toast = useToastStore((s) => s.show);
+  const [destination, setDestination] = useState<WorkShareTarget | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const session = useRef(0);
+  const launching = useRef(false);
+  useEffect(() => () => { session.current += 1; }, []);
+  const share = mode === 'share';
+  const view = workCaptionPresentation(caption);
+  const pending = caption.status === 'generating';
+  const editor = view === 'edit';
+  const text = caption.draft.trim();
+  const app = destination ? t(`workCaption.${destination.id}`) : '';
+  const handoff = saved ? t('workCaption.launch', { app }) : t('workCaption.launchAfterSave', { app });
+  const saveLabel = saving ? props.saveLabel : saved ? t('workCaption.saved') : t('workCaption.save');
+  const error = caption.error === 'in_progress' ? t('workCaption.busy')
+    : caption.error === 'unavailable' ? t('workCaption.unavailable')
+    : caption.error === 'revision_conflict' ? t('workCaption.revision') : t('workCaption.failed');
 
-  function updateDraft(field: CaptionField, value: string) {
-    setDrafts((all) => ({ ...all, [draftKey]: { ...all[draftKey], [field]: value } }));
+  function close() {
+    session.current += 1;
+    onClose();
   }
 
-  async function copyCaption(target: CopyTarget) {
-    if (!draft || copying.current) return;
+  async function copy() {
+    if (!text) return;
     Keyboard.dismiss();
-
-    const parts = target === 'all' ? [draft.title, draft.body] : [draft[target]];
-    const trimmed = parts.map((part) => part.trim());
-    if (trimmed.some((part) => !part)) {
-      showToast(t('workCaption.emptyCopy'), 'error');
-      return;
+    const run = session.current;
+    const result = await copyTextToClipboard(text);
+    if (session.current === run) {
+      toast(result.ok ? t('common.copied') : t('workCaption.copyFailed'), result.ok ? 'success' : 'error');
     }
+  }
 
-    copying.current = true;
+  async function openApp() {
+    if (!destination || launching.current || saving) return;
+    const run = session.current;
+    launching.current = true;
+    setOpening(true);
+    setUnavailable(false);
     try {
-      const result = await copyTextToClipboard(trimmed.join('\n\n'));
-      if (mounted.current) {
-        if (result.ok) {
-          showToast(t('common.copied'), 'success');
-        } else {
-          showToast(t('workCaption.copyFailed'), 'error');
-        }
-      }
+      const outcome = await openAfterVideoSave({
+        saved, save: onSave, isCurrent: () => run === session.current,
+        open: () => openExternalShareApp(destination),
+      });
+      if (run === session.current && outcome === 'unavailable') setUnavailable(true);
     } finally {
-      copying.current = false;
+      launching.current = false;
+      if (run === session.current) setOpening(false);
     }
   }
 
-  function nextCaption() {
-    Keyboard.dismiss();
-    setCurrentVariants((all) => ({
-      ...all,
-      [selectionKey]: ((all[selectionKey] ?? 0) + 1) % captions.length,
-    }));
-  }
+  const saveButton = (
+    <InkButton label={saveLabel} variant="secondary" disabled={saved} loading={saving}
+      loadingLabel={saveLabel} onPress={() => void onSave()} style={styles.flex} />
+  );
+  const primaryAction = destination ? (
+    <InkButton style={styles.flex} label={handoff} loading={opening || saving} loadingLabel={saving ? saveLabel : undefined}
+      onPress={() => void openApp()} />
+  ) : editor ? (
+    <>
+      {caption.canGenerate ? (
+        <InkButton label={caption.hasGenerated ? t('workCaption.nextLine') : t('workCaption.generate')} variant="secondary" loading={pending}
+          icon={<RotateCcw size={16} color={COLORS.textPrimary} />}
+          onPress={() => void (caption.status === 'error' ? caption.retry() : caption.hasGenerated ? caption.replace() : caption.generate())}
+          style={styles.flex} />
+      ) : null}
+      <InkButton label={t('workCaption.copyDescription')} icon={<Copy size={16} color={accent.onPrimary} />}
+        disabled={!text} onPress={() => void copy()} style={styles.flex} />
+    </>
+  ) : (
+    <>
+      {saveButton}
+      {view !== 'hidden' ? (
+        <InkButton label={view === 'retry' ? t('workCaption.retry') : t('workCaption.generate')}
+          style={styles.flex} loading={pending} loadingLabel={t('workCaption.generating')}
+          onPress={() => void (view === 'retry' ? caption.retry() : caption.generate())} />
+      ) : null}
+    </>
+  );
 
   return (
-    <BottomSheetModal
-      visible
-      title={t('workCaption.title')}
-      presentation="overlay"
-      keyboardShouldPersistTaps="always"
-      onClose={() => {
-        Keyboard.dismiss();
-        onClose();
-      }}
-      footer={
-        draft && !categoryOpen ? (
-          <>
-            {captions.length > 1 ? (
-              <InkButton
-                label={t(isXiaohongshu ? 'workCaption.nextDraft' : 'workCaption.nextLine')}
-                variant="secondary"
-                onPress={nextCaption}
-                style={styles.footerButton}
-              />
-            ) : null}
-            <InkButton
-              label={t(isXiaohongshu ? 'workCaption.copyAll' : 'workCaption.copyDescription')}
-              onPress={() => void copyCaption(isXiaohongshu ? 'all' : 'body')}
-              style={styles.footerButton}
-            />
-          </>
-        ) : undefined
-      }
-    >
-      <SegmentedTrack
-        value={platform}
-        options={[
-          { value: 'douyin', label: t('workCaption.douyin') },
-          { value: 'xiaohongshu', label: t('workCaption.xiaohongshu') },
-        ]}
-        onChange={(next) => {
-          Keyboard.dismiss();
-          setPlatform(next);
-        }}
-      />
-
-      {category ? (
-        <SpringPressable
-          haptic
-          accessibilityRole="button"
-          accessibilityLabel={t('workCaption.changeCategory', {
-            category: t(`workCaption.category.${category}`),
-          })}
-          accessibilityState={{ expanded: categoryOpen }}
-          containerStyle={styles.categoryControl}
-          style={styles.categoryButton}
-          onPress={() => {
-            Keyboard.dismiss();
-            setCategoryOpen((open) => !open);
-          }}
-        >
-          <Text style={styles.categoryText}>{t(`workCaption.category.${category}`)}</Text>
-          {categoryOpen ? (
-            <ChevronUp size={16} color={COLORS.textSecondary} />
-          ) : (
-            <ChevronDown size={16} color={COLORS.textSecondary} />
-          )}
+    <BottomSheetModal visible presentation="overlay" onClose={close}
+      title={destination ? t('workCaption.launch', { app }) : share ? t('workCaption.share') : t('workCaption.title')}
+      headerLeft={destination ? (
+        <SpringPressable accessibilityRole="button" accessibilityLabel={t('common.back')} style={styles.back}
+          onPress={() => { session.current += 1; setOpening(false); setUnavailable(false); setDestination(null); }}>
+          <ChevronLeft size={23} color={COLORS.textPrimary} />
         </SpringPressable>
-      ) : (
-        <Text style={styles.fieldLabel}>{t('workCaption.chooseCategory')}</Text>
-      )}
-
-      {categoryOpen ? (
-        <View style={styles.categoryChoices}>
-          {CAPTION_CATEGORIES.map((option) => {
-            const selected = category === option;
-            return (
-              <SpringPressable
-                key={option}
-                haptic
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                style={[styles.categoryButton, selected && { backgroundColor: accent.container }]}
-                onPress={() => {
-                  setCategory(option);
-                  setCategoryOpen(false);
-                }}
-              >
-                <Text style={[styles.categoryText, selected && { color: accent.onContainer }]}>
-                  {t(`workCaption.category.${option}`)}
-                </Text>
+      ) : undefined}
+      footer={primaryAction} footerNotice={share ? saveNotice : undefined}
+    >
+      {destination ? (
+        <View style={styles.block}>
+          <Text style={styles.hint}>{saved ? t('workCaption.savedHint', { app }) : t('workCaption.launchHint', { app })}</Text>
+          {text ? (
+            <View style={[styles.row, styles.ready]}>
+              <Text selectable style={[styles.body, styles.flex]}>{text}</Text>
+              <SpringPressable onPress={() => void copy()} accessibilityRole="button" style={styles.textButton}>
+                <Text style={[styles.link, { color: accent.primary }]}>{t('workCaption.copyDescription')}</Text>
               </SpringPressable>
-            );
-          })}
-        </View>
-      ) : draft ? (
-        <View key={draftKey} style={styles.editor}>
-          {isXiaohongshu ? (
-            <View>
-              <View style={styles.fieldHeading}>
-                <Text style={styles.fieldLabel}>{t('workCaption.postTitle')}</Text>
-                <CaptionCopyButton label={t('workCaption.copyTitle')} onPress={() => void copyCaption('title')} />
-              </View>
-              <TextInput
-                accessibilityLabel={t('workCaption.postTitle')}
-                value={draft.title}
-                onChangeText={(value) => updateDraft('title', value)}
-                style={styles.input}
-              />
             </View>
           ) : null}
-          <View>
-            <View style={styles.fieldHeading}>
-              <Text style={styles.fieldLabel}>
-                {t(isXiaohongshu ? 'workCaption.body' : 'workCaption.description')}
-              </Text>
-              {isXiaohongshu ? (
-                <CaptionCopyButton label={t('workCaption.copyBody')} onPress={() => void copyCaption('body')} />
-              ) : null}
-            </View>
-            <TextInput
-              accessibilityLabel={t(isXiaohongshu ? 'workCaption.body' : 'workCaption.description')}
-              value={draft.body}
-              onChangeText={(value) => updateDraft('body', value)}
-              multiline
-              textAlignVertical="top"
-              style={[styles.input, styles.bodyInput]}
-            />
-          </View>
+          {unavailable ? <Text accessibilityRole="alert" style={styles.error}>{t('workCaption.openFailed', { app })}</Text> : null}
         </View>
-      ) : null}
+      ) : (
+        <View style={styles.block}>
+          {share ? (
+            <ShareDestinations onChoose={(target) => { Keyboard.dismiss(); setDestination(target); }}
+              onSystemShare={() => { Keyboard.dismiss(); props.onSystemShare(); }} />
+          ) : null}
+          {editor ? (
+            <View>
+              {share || caption.hasPrevious ? (
+                <View style={styles.editorHeader}>
+                  {share ? <Text style={styles.heading}>{t('workCaption.title')}</Text> : null}
+                  {caption.hasPrevious ? (
+                    <SpringPressable accessibilityRole="button" disabled={pending} style={styles.textButton}
+                      onPress={caption.restorePrevious}>
+                      <Undo2 size={15} color={accent.primary} />
+                      <Text style={[styles.link, { color: accent.primary }]}>{t('workCaption.previous')}</Text>
+                    </SpringPressable>
+                  ) : null}
+                  {share ? (
+                    <SpringPressable accessibilityRole="button" disabled={saving || saved}
+                      containerStyle={styles.trailing} style={styles.textButton} onPress={() => void onSave()}>
+                      {saving ? <ActivityIndicator size="small" color={accent.primary} /> : <Download size={15} color={accent.primary} />}
+                      <Text style={[styles.link, { color: accent.primary }]}>{saveLabel}</Text>
+                    </SpringPressable>
+                  ) : null}
+                </View>
+              ) : null}
+              <TextInput accessibilityLabel={t('workCaption.title')} style={styles.input} multiline
+                scrollEnabled value={caption.draft} onChangeText={caption.setDraft}
+                placeholder={t('workCaption.placeholder')} placeholderTextColor={COLORS.textMuted}
+                selectionColor={accent.primary} textAlignVertical="top" />
+            </View>
+          ) : null}
+          {caption.status === 'error' && caption.canGenerate ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+          {caption.storageError ? <Text accessibilityRole="alert" style={styles.error}>{t('workCaption.storage')}</Text> : null}
+        </View>
+      )}
     </BottomSheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  categoryControl: {
-    alignSelf: 'flex-start',
-  },
-  categoryButton: {
-    minHeight: TOUCH_TARGET_MIN,
-    backgroundColor: COLORS.surfaceControl,
-    borderRadius: RADII.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    gap: 6,
-  },
-  categoryChoices: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  categoryText: {
-    ...TYPOGRAPHY.label,
-    color: COLORS.textPrimary,
-  },
-  editor: {
-    gap: 8,
-  },
-  fieldHeading: {
-    minHeight: 24,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  fieldLabel: {
-    ...TYPOGRAPHY.label,
-    color: COLORS.textSecondary,
-  },
-  copyField: {
-    width: TOUCH_TARGET_MIN,
-    height: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  block: { gap: 12 },
+  flex: { flex: 1 },
+  trailing: { marginLeft: 'auto' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  apps: { flexDirection: 'row', gap: 6, paddingBottom: 10, borderBottomColor: COLORS.borderLight, borderBottomWidth: StyleSheet.hairlineWidth },
+  app: { alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 82 },
+  badge: { height: 54, width: 54, borderRadius: RADII.pill, alignItems: 'center', justifyContent: 'center' },
+  glyph: { ...TYPOGRAPHY.titleHero, color: COLORS.textPrimary, textAlign: 'center' },
+  appLabel: { ...TYPOGRAPHY.caption, color: COLORS.textPrimary, textAlign: 'center' },
+  heading: { ...TYPOGRAPHY.label, color: COLORS.textSecondary },
+  link: { ...TYPOGRAPHY.caption, fontWeight: '600' },
+  editorHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  textButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: TOUCH_TARGET_MIN, minHeight: TOUCH_TARGET_MIN, justifyContent: 'center' },
+  back: { height: TOUCH_TARGET_MIN, width: TOUCH_TARGET_MIN, alignItems: 'center', justifyContent: 'center' },
+  ready: { backgroundColor: COLORS.surfaceControl, borderRadius: RADII.card, paddingHorizontal: 14, paddingVertical: 10, ...SQUIRCLE },
+  body: { ...TYPOGRAPHY.body, color: COLORS.textPrimary },
+  hint: { ...TYPOGRAPHY.body, color: COLORS.textSecondary },
+  error: { ...TYPOGRAPHY.label, color: COLORS.errorText },
   input: {
-    ...SQUIRCLE,
-    backgroundColor: COLORS.surfaceControl,
-    color: COLORS.textPrimary,
-    borderRadius: RADII.sm,
-    fontSize: 16,
-    lineHeight: 23,
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-  },
-  bodyInput: {
-    minHeight: 78,
-    maxHeight: 156,
-  },
-  footerButton: {
-    flex: 1,
+    ...TYPOGRAPHY.body, fontSize: 17, lineHeight: 25, color: COLORS.textPrimary,
+    backgroundColor: COLORS.surfaceControl, borderRadius: RADII.card, ...SQUIRCLE,
+    paddingHorizontal: 14, paddingVertical: 13, minHeight: 98, maxHeight: 160,
   },
 });

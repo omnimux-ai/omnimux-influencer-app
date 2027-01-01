@@ -6,7 +6,6 @@ import {
   Download,
   Flag,
   Orbit,
-  PenLine,
   Share2,
   Sparkles,
   Trash2,
@@ -16,6 +15,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { WorkCaptionAction } from '@/components/works/WorkCaptionAction';
+import { useWorkCaption } from '@/stores/work-caption-store';
 import { WorkCaptionSheet } from '@/components/works/WorkCaptionSheet';
 import { getEditionCapabilities } from '@/config/env';
 import { canWriteWorkCaption } from '@/domain/influencer/work-caption';
@@ -190,7 +191,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
   const [reportTaskId, setReportTaskId] = useState<string | null>(null);
-  const [captionKey, setCaptionKey] = useState<string | null>(null);
+  const [videoPanel, setVideoPanel] = useState<{ key: string; mode: 'share' | 'edit' } | null>(null);
   const pendingPostDismissRef = useRef<(() => void) | null>(null);
   const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -198,7 +199,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const taskStatus = task?.status ?? null;
   const showingMultiView = Boolean(taskId && multiViewTaskId === taskId);
   const saveAction = useMediaSaveAction({
-    targetKey: taskId ? `${taskId}:${showingMultiView ? 'mv' : 'main'}` : null,
+    targetKey: taskId ? `${storageScope}:${taskId}:${showingMultiView ? 'mv' : 'main'}` : null,
   });
   const savingMedia = saveAction.busy;
   const confirmingDelete = Boolean(taskId && confirmDeleteTaskId === taskId);
@@ -215,7 +216,8 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const availableCaptionKey = task && canWriteWorkCaption(getEditionCapabilities().edition, task)
     ? `${storageScope}:${task.task_id}`
     : null;
-  const writingCaption = Boolean(availableCaptionKey && captionKey === availableCaptionKey);
+  const caption = useWorkCaption(availableCaptionKey ? task : null);
+  const writingCaption = Boolean(availableCaptionKey && videoPanel?.key === availableCaptionKey);
   const isFailedSheet = Boolean(task && task.status === 'failed');
   const isRemoteActiveVideo = Boolean(
     isVideoPreview && playableVideoUri && !playableVideoUri.startsWith('file://'),
@@ -367,9 +369,9 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     setMultiViewTaskId(null);
     setConfirmDeleteTaskId(null);
     setReportTaskId(null);
-    setCaptionKey(null);
+    setVideoPanel(null);
     onClose();
-  }, [onClose, resetSaveAction, setCaptionKey, setConfirmDeleteTaskId, setMultiViewTaskId, setReportTaskId]);
+  }, [onClose, resetSaveAction, setVideoPanel, setConfirmDeleteTaskId, setMultiViewTaskId, setReportTaskId]);
 
   const closeAndRunAfterDismiss = useCallback(
     (action: () => void) => {
@@ -386,9 +388,9 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     [closeModal, flushPendingPostDismiss],
   );
 
-  const handleSavePreviewMedia = () => {
-    if (!task) return;
-    void saveAction.runSave(() => {
+  const handleSavePreviewMedia = async () => {
+    if (!task) return false;
+    return saveAction.runSave(() => {
       let target = resolveTaskSaveTarget(task, showingMultiView);
       if (
         target &&
@@ -525,7 +527,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
 
   const handleModalClose = () => {
     if (writingCaption) {
-      setCaptionKey(null);
+      setVideoPanel(null);
       return;
     }
     if (confirmingDelete) {
@@ -579,8 +581,14 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
           key: 'share',
           label: t('common.share'),
           accessibilityLabel: t('common.share'),
-          icon: <Share2 size={20} color={COLORS.textPrimary} strokeWidth={1.85} />,
-          onPress: () => handleShare(),
+          icon: <Share2 size={availableCaptionKey ? 27 : 20} color={COLORS.textPrimary} strokeWidth={1.85} />,
+          onPress: () => {
+            if (availableCaptionKey) {
+              setVideoPanel({ key: availableCaptionKey, mode: 'share' });
+            } else {
+              handleShare();
+            }
+          },
         }
       : null;
 
@@ -611,9 +619,9 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
             loading: savingMedia,
             icon:
               saveAction.phase === 'saved' ? (
-                <Check size={18} color={COLORS.success} strokeWidth={2.2} />
+                <Check size={availableCaptionKey ? 27 : 18} color={COLORS.success} strokeWidth={2.2} />
               ) : (
-                <Download size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
+                <Download size={availableCaptionKey ? 27 : 18} color={COLORS.textPrimary} strokeWidth={1.85} />
               ),
             onPress: () => handleSavePreviewMedia(),
           },
@@ -622,7 +630,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
             label: t('workPreview.remake'),
             accessibilityLabel: t('workPreview.remake'),
             disabled: savingMedia,
-            icon: <Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+            icon: <Clapperboard size={availableCaptionKey ? 27 : 18} color={COLORS.textPrimary} strokeWidth={1.85} />,
             onPress: () => handleRemake(),
           },
         ]
@@ -763,44 +771,33 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         ]
       : [];
 
-  const videoMoreActions: FullscreenImageViewerActionItem[] = availableCaptionKey
-    ? [{
-        key: 'caption',
-        label: t('workCaption.generate'),
-        icon: <PenLine size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
-        onPress: () => setCaptionKey(availableCaptionKey),
-      }, ...reportMoreActions]
-    : reportMoreActions;
-
   const canUpscaleCurrentVideo = Boolean(
     task && isVideoPreview && isVideoTaskKind(task.kind) && (isLocalTask ? canUpscaleLocal : canUpscaleVideo),
   );
   const videoUpscaleSource =
     task && canUpscaleCurrentVideo ? buildUpscaleVideoSourceFromTask(task, dataMode) : null;
 
-  const videoCenterActions: FullscreenImageViewerActionItem[] =
-    task && isVideoPreview
-      ? [
-          ...baseCenterActions,
-          ...(videoUpscaleSource
-            ? [
-                {
-                  key: 'upscale',
-                  label: t('workPreview.upscale'),
-                  accessibilityLabel: t('workPreview.upscale'),
-                  disabled: savingMedia,
-                  icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
-                  onPress: () => {
-                    closeAndRunAfterDismiss(() => {
-                      useWorkbenchStore.getState().prepareUpscaleVideo(videoUpscaleSource);
-                      router.push('/upscale-video');
-                    });
-                  },
-                },
-              ]
-            : []),
-        ]
-      : [];
+  const videoUpscaleActions: FullscreenImageViewerActionItem[] = videoUpscaleSource
+    ? [{
+        key: 'upscale',
+        label: t('workPreview.upscale'),
+        accessibilityLabel: t('workPreview.upscale'),
+        disabled: savingMedia,
+        icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+        onPress: () => {
+          closeAndRunAfterDismiss(() => {
+            useWorkbenchStore.getState().prepareUpscaleVideo(videoUpscaleSource);
+            router.push('/upscale-video');
+          });
+        },
+      }]
+    : [];
+  const videoCenterActions = availableCaptionKey
+    ? baseCenterActions
+    : [...baseCenterActions, ...videoUpscaleActions];
+  const videoMoreActions = availableCaptionKey
+    ? [...videoUpscaleActions, ...reportMoreActions, ...(sharedRightAction ? [sharedRightAction] : [])]
+    : reportMoreActions;
 
   const saveActionNoticeNode = saveAction.notice ? (
     <ModalActionNotice
@@ -904,7 +901,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
                   setMultiViewTaskId(null);
                   setConfirmDeleteTaskId(null);
                   setReportTaskId(null);
-                  setCaptionKey(null);
+                  setVideoPanel(null);
                   onSelectTask?.(nextTask.task_id);
                 }
               }
@@ -948,7 +945,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
                 if (nextTask) {
                   setConfirmDeleteTaskId(null);
                   setReportTaskId(null);
-                  setCaptionKey(null);
+                  setVideoPanel(null);
                   onSelectTask?.(nextTask.task_id);
                 }
               }
@@ -970,13 +967,30 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
           }
         }}
         leftAction={sharedLeftAction}
+        workCaption={availableCaptionKey ? (
+          <WorkCaptionAction
+            caption={caption}
+            onEdit={() => setVideoPanel({ key: availableCaptionKey, mode: 'edit' })}
+          />
+        ) : undefined}
         centerActions={videoCenterActions}
-        rightAction={sharedRightAction}
+        rightAction={availableCaptionKey ? null : sharedRightAction}
         moreActions={videoMoreActions}
-        footerNotice={isVideoPreview ? saveActionNoticeNode : undefined}
+        footerNotice={isVideoPreview && !writingCaption ? saveActionNoticeNode : undefined}
         overlay={
-          task && writingCaption ? (
-            <WorkCaptionSheet key={captionKey} task={task} onClose={() => setCaptionKey(null)} />
+          task && writingCaption && videoPanel ? (
+            <WorkCaptionSheet
+              key={videoPanel.key}
+              mode={videoPanel.mode}
+              caption={caption}
+              onClose={() => setVideoPanel(null)}
+              onSave={handleSavePreviewMedia}
+              onSystemShare={handleShare}
+              saved={saveAction.inPhotos}
+              saving={savingMedia}
+              saveLabel={saveAction.label}
+              saveNotice={saveActionNoticeNode}
+            />
           ) : isVideoPreview ? activePreviewOverlayNode : undefined
         }
       />

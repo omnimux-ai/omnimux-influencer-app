@@ -12,6 +12,13 @@ import {
   shouldThrottleScrubSeek,
   stepVideoPlaybackTime,
 } from '../video-viewer';
+import {
+  WORK_VIDEO_DEFAULT_RATE,
+  WORK_VIDEO_HOLD_RATE,
+  WORK_VIDEO_PLAYBACK_RATES,
+  applyVideoPlaybackIntent,
+  resolveWorkVideoHold,
+} from '../work-video-controls';
 
 interface BunRuntime {
   file: (u: URL) => { text: () => Promise<string> };
@@ -170,7 +177,7 @@ describe('FullscreenVideoViewer Apple Photos contract', () => {
     expect(viewerSrc).toContain('MoreHorizontal');
     expect(viewerSrc).toContain('nativeControls={false}');
     expect(viewerSrc).toContain('showAmbientBackdrop={false}');
-    expect(viewerSrc).toContain('suspended={suspended}');
+    expect(viewerSrc).toContain('suspended={playbackSuspended}');
     expect(viewerSrc).toContain('accessibilityRole="adjustable"');
     expect(viewerSrc).toContain('playIconOffset');
     expect(viewerSrc).toContain('key={stageKey}');
@@ -185,6 +192,8 @@ describe('FullscreenVideoViewer Apple Photos contract', () => {
     expect(modalSrc).toContain('<FullscreenVideoViewer');
     expect(modalSrc).toContain('mediaKey={task?.task_id}');
     expect(modalSrc).toContain('centerActions={videoCenterActions}');
+    expect(modalSrc).toMatch(/const videoCenterActions = availableCaptionKey\s*\? baseCenterActions\s*:\s*\[\.\.\.baseCenterActions, \.\.\.videoUpscaleActions\]/);
+    expect(modalSrc).toContain('workCaption={availableCaptionKey ? (');
     expect(modalSrc).toContain('suspended={confirmingDelete || reportingWork || writingCaption}');
     expect(modalSrc).toContain('presentation="modal"');
     expect(modalSrc).toContain('presentation="overlay"');
@@ -200,5 +209,98 @@ describe('FullscreenVideoViewer Apple Photos contract', () => {
     expect(viewerSrc).toContain('pagerXAnim');
     expect(playerSrc).toContain('claimPrebufferedWorkVideo');
     expect(playerSrc).toContain('resolveTaskVideoBufferOptions');
+  });
+});
+
+describe('work video hold controls', () => {
+  it('uses the outer edges for temporary acceleration and keeps an unambiguous middle', () => {
+    expect(resolveWorkVideoHold(0, 400)).toBe('speed');
+    expect(resolveWorkVideoHold(95, 400)).toBe('speed');
+    expect(resolveWorkVideoHold(96, 400)).toBe('more');
+    expect(resolveWorkVideoHold(200, 400)).toBe('more');
+    expect(resolveWorkVideoHold(304, 400)).toBe('more');
+    expect(resolveWorkVideoHold(305, 400)).toBe('speed');
+    expect(resolveWorkVideoHold(400, 400)).toBe('speed');
+  });
+
+  it('ignores off-stage and unmeasured presses', () => {
+    expect(resolveWorkVideoHold(-1, 400)).toBeNull();
+    expect(resolveWorkVideoHold(401, 400)).toBeNull();
+    expect(resolveWorkVideoHold(0, 0)).toBeNull();
+    expect(resolveWorkVideoHold(0, NaN)).toBeNull();
+    expect(resolveWorkVideoHold(Infinity, 400)).toBeNull();
+  });
+
+  it('includes the normal and temporary speed in the fixed-rate selection', () => {
+    expect(WORK_VIDEO_DEFAULT_RATE).toBe(1);
+    expect(WORK_VIDEO_HOLD_RATE).toBe(2);
+    expect(WORK_VIDEO_PLAYBACK_RATES).toEqual([0.5, 1, 1.25, 1.5, 2]);
+  });
+});
+
+function simulatedIosRateTarget(playing = false) {
+  let currentRate = 1;
+  const calls: string[] = [];
+  return {
+    calls,
+    playing,
+    get playbackRate() {
+      return currentRate;
+    },
+    set playbackRate(rate) {
+      calls.push(`rate:${rate}`);
+      currentRate = rate;
+      this.playing = rate !== 0;
+    },
+    play() {
+      calls.push('play');
+      this.playing = true;
+    },
+    pause() {
+      calls.push('pause');
+      this.playing = false;
+    },
+  };
+}
+
+describe('work video playback rates on iOS', () => {
+  it('defers choosing or resetting a rate while paused or suspended until intentional playback', () => {
+    const player = simulatedIosRateTarget();
+    applyVideoPlaybackIntent(player, 1.5, 'preserve', false);
+    applyVideoPlaybackIntent(player, 1.5, 'preserve');
+    expect(player.playing).toBe(false);
+    expect(player.calls).toEqual([]);
+
+    applyVideoPlaybackIntent(player, 1.5, 'play');
+    expect(player.calls).toEqual(['rate:1.5', 'play']);
+    expect(player.playing).toBe(true);
+
+    applyVideoPlaybackIntent(player, 1, 'preserve', false);
+    expect(player.calls).toEqual(['rate:1.5', 'play']);
+    player.pause();
+    applyVideoPlaybackIntent(player, 1, 'preserve');
+    expect(player.calls).toEqual(['rate:1.5', 'play', 'pause']);
+    expect(player.playing).toBe(false);
+    applyVideoPlaybackIntent(player, 1, 'play');
+    expect(player.calls.slice(-2)).toEqual(['rate:1', 'play']);
+  });
+
+  it('releases a boost from paused video without writing another nonzero rate', () => {
+    const player = simulatedIosRateTarget();
+    applyVideoPlaybackIntent(player, WORK_VIDEO_HOLD_RATE, 'play');
+    applyVideoPlaybackIntent(player, 1.25, 'pause');
+    expect(player.calls).toEqual(['rate:2', 'play', 'pause']);
+    expect(player.playing).toBe(false);
+
+    applyVideoPlaybackIntent(player, 1.25, 'play');
+    expect(player.calls.slice(-2)).toEqual(['rate:1.25', 'play']);
+  });
+
+  it('restores the selected rate when releasing a boost during playback', () => {
+    const player = simulatedIosRateTarget(true);
+    applyVideoPlaybackIntent(player, WORK_VIDEO_HOLD_RATE, 'play');
+    applyVideoPlaybackIntent(player, 1.25, 'preserve');
+    expect(player.calls).toEqual(['rate:2', 'play', 'rate:1.25']);
+    expect(player.playing).toBe(true);
   });
 });
