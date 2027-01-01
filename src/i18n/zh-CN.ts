@@ -634,6 +634,7 @@ export const ZH_CN_MESSAGES = {
   'scrubber.play': '播放视频',
   'scrubber.stepBack': '后退 0.1 秒',
   'scrubber.stepForward': '前进 0.1 秒',
+  'scrubber.fine': '微调',
   'scrubber.sliderA11y': '视频帧时间轴滑块',
 
   // Admin Publish

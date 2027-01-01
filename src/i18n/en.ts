@@ -636,6 +636,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'scrubber.play': 'Play video',
   'scrubber.stepBack': 'Back 0.1s',
   'scrubber.stepForward': 'Forward 0.1s',
+  'scrubber.fine': 'Fine',
   'scrubber.sliderA11y': 'Video frame timeline',
 
   // Admin Publish

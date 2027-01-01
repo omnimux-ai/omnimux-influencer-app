@@ -275,32 +275,12 @@ async function renderWebVideoFrameCanvas(
   return canvas;
 }
 
-function resolveReusableWebVideo(
-  sourceUri: string,
-  sourceVideo?: HTMLVideoElement | null,
-): HTMLVideoElement | null {
-  if (
-    sourceVideo &&
-    sourceVideo.readyState >= 2 &&
-    sourceVideo.videoWidth > 0 &&
-    sourceVideo.videoHeight > 0
-  ) {
-    return sourceVideo;
-  }
-  if (typeof document === 'undefined') return null;
-  const candidates = document.querySelectorAll('video');
-  for (const candidate of candidates) {
-    const src = candidate.currentSrc || candidate.src || '';
-    if (
-      src === sourceUri &&
-      candidate.readyState >= 2 &&
-      candidate.videoWidth > 0 &&
-      candidate.videoHeight > 0
-    ) {
-      return candidate;
-    }
-  }
-  return null;
+// Sampling must never seek or restore the visible player while the user is scrubbing.
+// A caller may explicitly supply a dedicated decoder, otherwise create a temporary one.
+function resolveReusableWebVideo(sourceVideo?: HTMLVideoElement | null): HTMLVideoElement | null {
+  return sourceVideo && sourceVideo.readyState >= 2 && sourceVideo.videoWidth > 0 && sourceVideo.videoHeight > 0
+    ? sourceVideo
+    : null;
 }
 
 export async function generateWebFilmstrip(
@@ -311,7 +291,7 @@ export async function generateWebFilmstrip(
 ): Promise<FilmstripFrame[]> {
   const times = buildFilmstripSampleTimes(durationSec, count);
   if (times.length === 0) return [];
-  const reusable = resolveReusableWebVideo(sourceUri, sourceVideo);
+  const reusable = resolveReusableWebVideo(sourceVideo);
   const owned = reusable ? null : await loadWebVideoElement(sourceUri);
   const video = reusable ?? owned!.video;
   const prevTime = reusable ? video.currentTime : 0;
@@ -355,7 +335,7 @@ export async function captureWebVideoFrameToFile(
   maxWidth: number = 1080,
   sourceVideo?: HTMLVideoElement | null,
 ): Promise<CapturedFrameFile> {
-  const reusable = resolveReusableWebVideo(sourceUri, sourceVideo);
+  const reusable = resolveReusableWebVideo(sourceVideo);
   const owned = reusable ? null : await loadWebVideoElement(sourceUri);
   const video = reusable ?? owned!.video;
   const prevTime = reusable ? video.currentTime : 0;

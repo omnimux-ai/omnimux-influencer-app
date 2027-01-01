@@ -310,12 +310,13 @@ export function buildFilmstripSampleTimes(
   return times;
 }
 
-export function formatFrameTimeSec(timeSec: number): string {
+export function formatFrameTimeSec(timeSec: number, precision: 1 | 2 = 1): string {
   const safe = Number.isFinite(timeSec) && timeSec > 0 ? timeSec : 0;
-  const mins = Math.floor(safe / 60);
-  const secs = safe - mins * 60;
-  const secStr = secs.toFixed(1).padStart(4, '0');
-  return `${String(mins).padStart(2, '0')}:${secStr}`;
+  const scale = 10 ** precision;
+  const ticks = Math.round(safe * scale);
+  const mins = Math.floor(ticks / (60 * scale));
+  const secs = (ticks % (60 * scale)) / scale;
+  return `${String(mins).padStart(2, '0')}:${secs.toFixed(precision).padStart(3 + precision, '0')}`;
 }
 
 export function detectImageFormatFromHeader(bytes: Uint8Array): {

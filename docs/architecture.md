@@ -70,6 +70,12 @@ Zustand stores (`workbench-store.ts` composing domain slices under `src/stores/w
 
 `Atelier Glass & Tonal Motion` brand/UI specification ([`DESIGN.md`](../DESIGN.md)), neutral darkroom tokens, and reusable UI primitives. `src/components/identity/StylingWorkbench.tsx` coordinates focused subcomponents under `src/components/identity/styling/` (`StylingWorkbenchHelpers.tsx`, `styles.ts`, `StylingStagePreview.tsx`, `StylingRetouchSection.tsx`, `StylingOptionRails.tsx`, `StylingConfirmSheet.tsx`).
 
+### Video frame selection
+
+`StyleReferenceSheet` and `RetouchTemplateFrameSheet` share `VideoFrameScrubber` in both editions. Tap the strip to jump, drag horizontally to scrub, or slide up during a drag for tenth-speed adjustments. Vertical scrolling still belongs to the sheet before a horizontal drag starts. The step buttons and adjustable accessibility actions move by 0.1 s.
+
+`useFrameScrubGesture` maps the native pan to an animated playhead. `frame-scrub.ts` maps that position to the safe capture interval. `frame-scrub-playback.ts` pauses playback and coalesces iOS preview seeks in Expo Video scrubbing mode. Release commits the final touch without throttling, cancellation keeps the last valid selection, and capture reads that selection independently of the time display.
+
 ## High-Frequency Change-Impact Matrix
 
 | Change Kind | Must Touch / Check Together |
