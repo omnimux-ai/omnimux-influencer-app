@@ -12,6 +12,14 @@ This single repository builds two strictly isolated store apps (`cn` / `app.xing
 - **Deploy-time update URL injection (`scripts/ops/inject-manifest-update-urls.mjs`)**: Both `.github/workflows/deploy-h5.yml` (`--edition cn`, reading `IOS_UPDATE_URL` / `ANDROID_UPDATE_URL`) and `.github/workflows/deploy-landing.yml` (`--edition global`, reading `GLOBAL_IOS_UPDATE_URL` / `GLOBAL_ANDROID_UPDATE_URL`) validate and inject `ios.updateUrl` / `android.updateUrl` at deploy time without committing live invite links into the public repository; empty variables leave manifest values unchanged, and cross-edition or non-allowlisted URLs fail closed before upload.
 - **CI enforcement**: `.github/workflows/ci.yml` executes `bun run check:editions`, Web H5 exports for both editions, and iOS bundle exports + artifact gates for both editions on every PR and push to `main`.
 
+## Publication checks
+
+The Privacy Scan keeps the working tree check and inspects the new commits, filenames and complete text versions introduced since the event base. It reads the pull request title and description through the API. Do not put PR text in step environment variables or print a raw scanner report. For a local range check use `node scripts/ops/scan-commits.mjs "$(git rev-parse origin/main)" "$(git rev-parse HEAD)"` with full history and Gitleaks installed.
+
+Maintainers can configure `publication.policyFile` in local Git settings with an absolute path outside the repository. Unconfigured contributors use the public checks. A configured file must be readable and valid. The private JSON policy has four nonempty arrays of literal terms named `repositories`, `suppliers`, `operationsPaths` and `servicePrefixes`. Only fictional terms belong in public tests.
+
+The [publication policy workflow](../.github/workflows/publication-policy.yml) runs main-branch tools and reads PR objects without checking out the contribution. Restrict the `publication-policy` environment to the main branch and set its `PUBLICATION_POLICY` secret to the same JSON. Never give this secret to scripts from a PR. The workflow posts a separate **Publication policy** check to the current head commit. Require this check from GitHub Actions after verifying the first run. Use the workflow's manual input to recheck an open PR after policy updates. Missing settings, invalid ranges and scan failures block a passing result.
+
 ## rescue-primary Triage
 
 If `worktree.sh sync` or `merge` encounters unexpected dirty or untracked files in the primary checkout, never discard them blindly or edit in place on `main`. Run `./scripts/ops/worktree.sh rescue-primary` to atomically migrate them into `.worktrees/rescue-primary-*` (double-verified by diff/SHA-256 before cleaning primary and fast-forwarding `main`), then triage fail-closed (anything not 100% certain to be Category 0 or 1 defaults to Category 2 and stops for human review):
