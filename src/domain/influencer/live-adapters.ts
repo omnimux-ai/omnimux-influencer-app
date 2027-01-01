@@ -6,7 +6,9 @@ import {
   type ImageModelPriceEntry,
 } from './identity-design';
 import { VIDEO_GENERATION_RESOLUTIONS, VIDEO_QUALITY_TIERS } from './pricing';
+import { isLocalImportedTask } from './local-works';
 import type {
+  ExploreTemplateSource,
   IdentityAspectRatio,
   IdentityFraming,
   IdentityModelOption,
@@ -167,6 +169,10 @@ export function areTaskListsEqual(a: InfluencerTask[], b: InfluencerTask[]): boo
       left.submission_phase !== right.submission_phase ||
       left.progress !== right.progress ||
       left.title !== right.title ||
+      left.exploreTemplate?.id !== right.exploreTemplate?.id ||
+      left.exploreTemplate?.title !== right.exploreTemplate?.title ||
+      left.exploreTemplate?.category !== right.exploreTemplate?.category ||
+      left.input?.source_task_id !== right.input?.source_task_id ||
       left.image_uri !== right.image_uri ||
       left.video_uri !== right.video_uri ||
       left.multiview_uri !== right.multiview_uri ||
@@ -864,6 +870,32 @@ export function hydrateMultiviewTasks(tasks: InfluencerTask[]): InfluencerTask[]
 export interface LocalTaskMetadata {
   title: string;
   cover?: string | number;
+  exploreTemplate?: ExploreTemplateSource;
+}
+
+export function restoreLocalExploreTemplateMetadata(
+  current: Record<string, LocalTaskMetadata>,
+  sameAccountWorks: readonly InfluencerTask[],
+): Record<string, LocalTaskMetadata> {
+  let restored: Record<string, LocalTaskMetadata> | undefined;
+  for (const task of sameAccountWorks) {
+    if (
+      task.kind !== 'video' ||
+      task.status !== 'succeeded' ||
+      isLocalImportedTask(task) ||
+      typeof task.exploreTemplate?.id !== 'string' ||
+      !task.exploreTemplate.id.trim() ||
+      Object.hasOwn(current, task.task_id) ||
+      (restored && Object.hasOwn(restored, task.task_id))
+    ) {
+      continue;
+    }
+    restored ??= {};
+    restored[task.task_id] = { title: task.title, exploreTemplate: task.exploreTemplate };
+  }
+  // Pending template persistence retains the last entries. Put older cached
+  // associations before the current account's outstanding submissions.
+  return restored ? { ...restored, ...current } : current;
 }
 
 export function mergeLocalVideoTaskMetadata(
@@ -893,6 +925,9 @@ export function mergeLocalVideoTaskMetadata(
       ...task,
       title: shouldReplaceTitle && localMeta.title ? localMeta.title : task.title,
       ...(shouldApplyPlaceholderCover ? { image_uri: localMeta.cover } : {}),
+      ...(task.kind === 'video' && localMeta.exploreTemplate
+        ? { exploreTemplate: localMeta.exploreTemplate }
+        : {}),
     };
   });
 }

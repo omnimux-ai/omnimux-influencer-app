@@ -2062,6 +2062,8 @@ export function createRemakeSlice(
 
     const latestAuth = useAuthStore.getState();
 
+    const exploreTemplate = state.refVideo.exploreTemplate;
+
     if (latestAuth.dataMode === 'mock') {
       useAuthStore.setState({
         rawQuota: Math.max(0, latestAuth.rawQuota - needed * 50_000),
@@ -2101,6 +2103,7 @@ export function createRemakeSlice(
         status: 'running',
         progress: 25,
         title: cleanTitle,
+        ...(exploreTemplate ? { exploreTemplate } : {}),
         mode: resolvedMode,
         duration_sec: billableDuration,
         credits: needed,
@@ -2832,6 +2835,7 @@ export function createRemakeSlice(
             localMeta: {
               title: cleanTitle,
               cover: localCover,
+              ...(exploreTemplate ? { exploreTemplate } : {}),
             },
           };
         },

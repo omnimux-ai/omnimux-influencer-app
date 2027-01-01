@@ -14,7 +14,7 @@ import {
 } from '@/domain/influencer/balance-gate';
 import { summarizeDiagnosticError } from '@/domain/influencer/error-observability';
 import { isLiveAccountScope, resolveIdentityStorageScope, type AccountStorageScope, type IdentityStorageScope } from '@/domain/influencer/identity-scope';
-import { areTaskListsEqual, filterVisibleWorkTasks, hasActiveGatewayTasks, hydrateMultiviewTasks, mergeGatewayCharactersIntoIdentities, mergeLocalVideoTaskMetadata, normalizeGatewayTask, prependTaskToWorks, reconcileAutoDefaultIdentityTasks, type GatewayCapabilities } from '@/domain/influencer/live-adapters';
+import { areTaskListsEqual, filterVisibleWorkTasks, hasActiveGatewayTasks, hydrateMultiviewTasks, mergeGatewayCharactersIntoIdentities, mergeLocalVideoTaskMetadata, normalizeGatewayTask, prependTaskToWorks, reconcileAutoDefaultIdentityTasks, restoreLocalExploreTemplateMetadata, type GatewayCapabilities } from '@/domain/influencer/live-adapters';
 import { isLocalImportedTask } from '@/domain/influencer/local-works';
 import { LOCAL_VIDEO_UPLOAD_CACHE_MAX_ENTRIES, buildScopedLocalUploadCacheKey, buildScopedVideoSourceCacheKey, createScopedUploadCache, filterUnreplacedOptimisticTasks, isOptimisticTask, mergeWorksWithOptimisticTasks } from '@/domain/influencer/optimistic-tasks';
 import { buildLinkImportTelemetryHeaders, isValidResearchImportId, shouldReportLinkTelemetry, type LinkImportReportPayload } from '@/domain/influencer/link-telemetry';
@@ -474,7 +474,12 @@ export function reconcileLiveTaskPages(params: {
     extraUpdates,
     triggerAutoMultiview,
   } = params;
-  const metaMap = get().localVideoMetaByTaskId;
+  const current = get();
+  const canUseLocalMetadata = current.hydratedScope === startScope &&
+    getCurrentStorageScope() === startScope;
+  const metaMap = canUseLocalMetadata
+    ? restoreLocalExploreTemplateMetadata(current.localVideoMetaByTaskId, current.works)
+    : {};
   const mergedRawItems = flattenUniqueTaskPages(wbRuntime.rawLiveTaskPages);
   const rawNormalized = filterVisibleWorkTasks(mergedRawItems.map(normalizeGatewayTask));
   const withMultiview = hydrateMultiviewTasks(rawNormalized);
@@ -526,7 +531,7 @@ export function reconcileLiveTaskPages(params: {
     }
   }
 
-  const prevWorksNow = get().works;
+  const prevWorksNow = current.works;
   const prevOptimistic = get().optimisticTasks;
   const remainingOptimistic = reconcileRemainingOptimisticTasks(prevOptimistic, normalized);
   const mergedWorks = mergeWorksWithOptimisticTasks(
@@ -560,6 +565,9 @@ export function reconcileLiveTaskPages(params: {
     Object.keys(pendingMap).some((k) => pendingMap[k] !== prevPending[k]);
 
   set({
+    ...(canUseLocalMetadata && metaMap !== current.localVideoMetaByTaskId
+      ? { localVideoMetaByTaskId: metaMap }
+      : {}),
     ...(remainingOptimistic.length !== prevOptimistic.length
       ? { optimisticTasks: remainingOptimistic }
       : {}),
@@ -593,6 +601,7 @@ export function reconcileLiveTaskPages(params: {
         version: 1,
         entries: get().workMediaCacheEntries,
         cachedTasks: normalized,
+        pendingTemplateMetadata: metaMap,
       });
     }
   }
@@ -644,7 +653,7 @@ export function buildSnapshotSignature(tasks: readonly InfluencerTask[]): string
   return serializeCachedTasksSnapshot(tasks)
     .map(
       (t) =>
-        `${t.task_id}:${t.status}:${t.video_uri ?? ''}:${typeof t.image_uri === 'string' ? t.image_uri : ''}:${typeof t.multiview_uri === 'string' ? t.multiview_uri : ''}:${t.title}`,
+        `${t.task_id}:${t.status}:${t.video_uri ?? ''}:${typeof t.image_uri === 'string' ? t.image_uri : ''}:${typeof t.multiview_uri === 'string' ? t.multiview_uri : ''}:${t.title}:${JSON.stringify(t.exploreTemplate) ?? ''}:${t.input?.source_task_id ?? ''}`,
     )
     .join('|');
 }
@@ -921,6 +930,7 @@ function pumpWorkCacheWorkers(scope: AccountStorageScope, token: string): void {
             version: 1,
             entries: latest.workMediaCacheEntries,
             cachedTasks: latest.works,
+            pendingTemplateMetadata: latest.localVideoMetaByTaskId,
           };
         });
       }
@@ -1829,6 +1839,15 @@ export function createOptimisticJobHelpers(
         };
       });
 
+      if (normalizedCreated?.exploreTemplate && isLiveAccountScope(startScope)) {
+        const { works, workMediaCacheEntries } = get();
+        void saveWorkMediaCacheManifest(startScope, {
+          version: 1,
+          entries: workMediaCacheEntries,
+          cachedTasks: works,
+          pendingTemplateMetadata: nextMetaMap,
+        });
+      }
       void get().syncLiveTasks({ fresh: true });
       void useAuthStore.getState().refreshProfile();
     } catch (err) {

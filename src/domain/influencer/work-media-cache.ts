@@ -1,4 +1,5 @@
 import type { AccountStorageScope } from './identity-scope';
+import type { LocalTaskMetadata } from './live-adapters';
 import { isLocalImportedTask } from './local-works';
 import { inferSaveFileExtension, isDirectHttpMediaUrl } from './media-save';
 import { isOptimisticTask } from './optimistic-tasks';
@@ -39,6 +40,45 @@ export interface WorkMediaCacheManifest {
   version: 1;
   entries: Record<string, WorkMediaCacheEntry>;
   cachedTasks: InfluencerTask[];
+  pendingTemplateMetadata?: Record<string, LocalTaskMetadata>;
+}
+
+// A refreshed page can omit submitted videos or mark them succeeded before
+// the media is ready. Hand off to the playable snapshot only once it actually
+// contains the association. A page miss is not a deletion.
+export function serializePendingTemplateMetadata(
+  tasks: readonly InfluencerTask[],
+  byTaskId: Readonly<Record<string, LocalTaskMetadata>>,
+  completed = serializeCachedTasksSnapshot(tasks),
+) {
+  const resolved = new Set(completed.filter((task) => task.exploreTemplate).map((task) => task.task_id));
+  for (const task of tasks) {
+    if (task.status === 'failed' || task.status === 'failed_credits') resolved.add(task.task_id);
+  }
+  return Object.entries(byTaskId)
+    .filter(([id, meta]) => meta.exploreTemplate?.id && !resolved.has(id))
+    .slice(-WORK_MEDIA_CACHE_MAX_SNAPSHOT_TASKS)
+    .map(([id, { title, exploreTemplate }]) => ({ task_id: id, title, exploreTemplate }));
+}
+
+export function parsePendingTemplateMetadata(value: unknown): Record<string, LocalTaskMetadata> {
+  if (!Array.isArray(value)) return {};
+  const metadata: Record<string, LocalTaskMetadata> = {};
+  for (const item of value.slice(0, WORK_MEDIA_CACHE_MAX_SNAPSHOT_TASKS)) {
+    const template = item?.exploreTemplate;
+    if (typeof item?.task_id !== 'string' || !item.task_id.trim() || item.task_id === '__proto__' ||
+        typeof item.title !== 'string' || typeof template?.id !== 'string' || !template.id.trim() ||
+        typeof template.title !== 'string') continue;
+    metadata[item.task_id] = {
+      title: item.title,
+      exploreTemplate: {
+        id: template.id,
+        title: template.title,
+        ...(typeof template.category === 'string' ? { category: template.category } : {}),
+      },
+    };
+  }
+  return metadata;
 }
 
 export interface WorkMediaCacheJob {

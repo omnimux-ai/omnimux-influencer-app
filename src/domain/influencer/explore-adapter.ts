@@ -326,6 +326,12 @@ export function buildTemplateRefVideo(
   template: ExploreCatalogTemplate,
   dataMode: 'mock' | 'live',
 ): MediaVideoMeta | null {
+  const exploreTemplate = {
+    id: template.id.trim(),
+    title: template.title.trim(),
+    ...(template.category?.trim() ? { category: template.category.trim() } : {}),
+  };
+  const sourceMetadata = exploreTemplate.id ? { exploreTemplate } : {};
   if (dataMode === 'live') {
     const remoteUrl = typeof template.remoteVideoUrl === 'string' ? template.remoteVideoUrl.trim() : '';
     if (!remoteUrl.startsWith('https://')) {
@@ -343,6 +349,7 @@ export function buildTemplateRefVideo(
       fps: template.fps ?? 30,
       cover: template.coverAsset,
       sourceKind: 'explore',
+      ...sourceMetadata,
       ...(template.recTraceId?.trim() ? { recTraceId: template.recTraceId.trim() } : {}),
     };
   }
@@ -358,6 +365,7 @@ export function buildTemplateRefVideo(
     fps: template.fps ?? 30,
     cover: template.coverAsset,
     sourceKind: 'mock',
+    ...sourceMetadata,
     ...(template.recTraceId?.trim() ? { recTraceId: template.recTraceId.trim() } : {}),
   };
 }

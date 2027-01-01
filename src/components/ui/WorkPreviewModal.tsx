@@ -6,6 +6,7 @@ import {
   Download,
   Flag,
   Orbit,
+  PenLine,
   Share2,
   Sparkles,
   Trash2,
@@ -15,7 +16,9 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { WorkCaptionSheet } from '@/components/works/WorkCaptionSheet';
 import { getEditionCapabilities } from '@/config/env';
+import { canWriteWorkCaption } from '@/domain/influencer/work-caption';
 import { resolveIdentityStorageScope } from '@/domain/influencer/identity-scope';
 import {
   isLocalImportedTask,
@@ -187,6 +190,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
   const [reportTaskId, setReportTaskId] = useState<string | null>(null);
+  const [captionKey, setCaptionKey] = useState<string | null>(null);
   const pendingPostDismissRef = useRef<(() => void) | null>(null);
   const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -208,6 +212,10 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       : null;
   const isImagePreview = Boolean(task && !playableVideoUri && task.status !== 'failed');
   const isVideoPreview = Boolean(task && playableVideoUri && task.status !== 'failed');
+  const availableCaptionKey = task && canWriteWorkCaption(getEditionCapabilities().edition, task)
+    ? `${storageScope}:${task.task_id}`
+    : null;
+  const writingCaption = Boolean(availableCaptionKey && captionKey === availableCaptionKey);
   const isFailedSheet = Boolean(task && task.status === 'failed');
   const isRemoteActiveVideo = Boolean(
     isVideoPreview && playableVideoUri && !playableVideoUri.startsWith('file://'),
@@ -359,8 +367,9 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     setMultiViewTaskId(null);
     setConfirmDeleteTaskId(null);
     setReportTaskId(null);
+    setCaptionKey(null);
     onClose();
-  }, [onClose, resetSaveAction, setConfirmDeleteTaskId, setMultiViewTaskId, setReportTaskId]);
+  }, [onClose, resetSaveAction, setCaptionKey, setConfirmDeleteTaskId, setMultiViewTaskId, setReportTaskId]);
 
   const closeAndRunAfterDismiss = useCallback(
     (action: () => void) => {
@@ -515,6 +524,10 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const isOptimistic = isOptimisticTask(task);
 
   const handleModalClose = () => {
+    if (writingCaption) {
+      setCaptionKey(null);
+      return;
+    }
     if (confirmingDelete) {
       setConfirmDeleteTaskId(null);
       return;
@@ -750,8 +763,14 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         ]
       : [];
 
-  const videoMoreActions: FullscreenImageViewerActionItem[] =
-    task && isVideoPreview ? reportMoreActions : [];
+  const videoMoreActions: FullscreenImageViewerActionItem[] = availableCaptionKey
+    ? [{
+        key: 'caption',
+        label: t('workCaption.generate'),
+        icon: <PenLine size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+        onPress: () => setCaptionKey(availableCaptionKey),
+      }, ...reportMoreActions]
+    : reportMoreActions;
 
   const canUpscaleCurrentVideo = Boolean(
     task && isVideoPreview && isVideoTaskKind(task.kind) && (isLocalTask ? canUpscaleLocal : canUpscaleVideo),
@@ -885,6 +904,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
                   setMultiViewTaskId(null);
                   setConfirmDeleteTaskId(null);
                   setReportTaskId(null);
+                  setCaptionKey(null);
                   onSelectTask?.(nextTask.task_id);
                 }
               }
@@ -918,7 +938,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         durationSec={task?.duration_sec ?? null}
         title={localizedTitle}
         presentation="modal"
-        suspended={confirmingDelete || reportingWork}
+        suspended={confirmingDelete || reportingWork || writingCaption}
         galleryItems={videoGalleryItems.length > 1 ? videoGalleryItems : undefined}
         activeIndex={videoGalleryItems.length > 1 ? activeVideoIndex : undefined}
         onActiveIndexChange={
@@ -928,6 +948,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
                 if (nextTask) {
                   setConfirmDeleteTaskId(null);
                   setReportTaskId(null);
+                  setCaptionKey(null);
                   onSelectTask?.(nextTask.task_id);
                 }
               }
@@ -953,7 +974,11 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         rightAction={sharedRightAction}
         moreActions={videoMoreActions}
         footerNotice={isVideoPreview ? saveActionNoticeNode : undefined}
-        overlay={isVideoPreview ? activePreviewOverlayNode : undefined}
+        overlay={
+          task && writingCaption ? (
+            <WorkCaptionSheet key={captionKey} task={task} onClose={() => setCaptionKey(null)} />
+          ) : isVideoPreview ? activePreviewOverlayNode : undefined
+        }
       />
 
       <BottomSheetModal

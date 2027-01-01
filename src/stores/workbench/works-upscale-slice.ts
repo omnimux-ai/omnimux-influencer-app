@@ -1021,8 +1021,10 @@ export function createWorksUpscaleSlice(
         }
       }
       wbRuntime.pendingWorkCacheQueue = wbRuntime.pendingWorkCacheQueue.filter((j) => j.taskId !== taskId);
+      const { [taskId]: _removedMeta, ...remainingMeta } = get().localVideoMetaByTaskId;
       set({
         works: nextWorks,
+        localVideoMetaByTaskId: remainingMeta,
         hiddenWorkIds: nextHiddenIds,
         ...(nextEntries !== prevEntries ? { workMediaCacheEntries: nextEntries } : {}),
       });
@@ -1033,6 +1035,7 @@ export function createWorksUpscaleSlice(
           version: 1,
           entries: nextEntries,
           cachedTasks: nextWorks,
+          pendingTemplateMetadata: remainingMeta,
         });
       }
     } else {
@@ -1075,6 +1078,7 @@ export function createWorksUpscaleSlice(
           version: 1,
           entries: latest.workMediaCacheEntries,
           cachedTasks: latest.works,
+          pendingTemplateMetadata: latest.localVideoMetaByTaskId,
         };
       });
     }
@@ -1174,6 +1178,7 @@ export function createWorksUpscaleSlice(
       version: 1,
       entries: nextEntries,
       cachedTasks: nextWorks,
+      pendingTemplateMetadata: get().localVideoMetaByTaskId,
     });
 
     const targetTask = nextWorks.find((w) => w.task_id === taskId);
