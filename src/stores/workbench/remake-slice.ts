@@ -26,6 +26,7 @@ import { STYLE_EXTRACT_DIM_META, STYLE_EXTRACT_UNIT_USD, computeNextExtractPollD
 import { MAX_STYLE_REF_HISTORY_PER_DIM, buildRefImageFromStyleHistory, buildStyleExtractRecordFromHistory, collectStyleRefHistoryPersistedFileNames, collectStyleRefHistoryUris, createStyleRefHistoryId, getStyleRefHistoryDefaultLabel, isStyleRefHistoryId, patchStyleReferenceHistoryItem, removeStyleReferenceHistoryItemFromMap, upsertStyleReferenceHistoryItem } from '@/domain/influencer/style-reference-history';
 import { filterStyleDefaultsForScope, getStyleDefaultHistoryId, isHistoryItemDefault, resolveDefaultStyleEntryFromActive, type StyleDefaultsByDim } from '@/domain/influencer/style-defaults';
 import type { ExtractedVideoInfo, InfluencerTask, RefImageItem, ShotSlotId, StyleCustomImages, StyleDimensionId, StyleExtractRecord, StyleOverrides, StyleReferenceHistoryByDim, StyleReferenceHistoryItem, VideoGenerationResolution, VideoQualityTier } from '@/domain/influencer/types';
+import { captureProductEvent } from '@/services/analytics/product-analytics';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { uploadLocalMediaToGateway } from '@/services/api/media-upload';
@@ -2843,6 +2844,11 @@ export function createRemakeSlice(
       activeToken,
     );
 
+    captureProductEvent('remake_submitted', {
+      resolution: targetResolution,
+      quality_tier: targetQualityTier ?? 'standard',
+      duration_sec: billableDuration,
+    });
     return true;
   },
 

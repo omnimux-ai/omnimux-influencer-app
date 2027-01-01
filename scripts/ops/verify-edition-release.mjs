@@ -42,6 +42,8 @@ export const EDITION_RELEASE_CONTRACTS = Object.freeze({
       'EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID',
       'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID',
       'EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME',
+      'EXPO_PUBLIC_POSTHOG_KEY',
+      'EXPO_PUBLIC_POSTHOG_HOST',
     ]),
     forbiddenQuerySchemes: Object.freeze(['tiktok', 'instagram', 'whatsapp', 'twitter']),
     forbiddenUrlSchemes: Object.freeze(['starmiro']),

@@ -132,6 +132,34 @@ export function getDataDeletionUrl(): string {
   return normalizeOriginUrl(process.env.EXPO_PUBLIC_DATA_DELETION_URL, fallback);
 }
 
+const DEFAULT_POSTHOG_HOST = 'https://eu.i.posthog.com';
+const POSTHOG_PROJECT_TOKEN_RE = /^phc_[A-Za-z0-9]{16,128}$/;
+
+/**
+ * PostHog Cloud (EU) project token for the global (Starmiro) edition only.
+ * Project tokens are publishable client keys; the cn edition never returns a
+ * token, so it can never initialize or send product analytics.
+ */
+export function getPostHogProjectToken(): string | null {
+  if (getAppEdition() !== 'global') return null;
+  const raw = process.env.EXPO_PUBLIC_POSTHOG_KEY?.trim() ?? '';
+  return POSTHOG_PROJECT_TOKEN_RE.test(raw) ? raw : null;
+}
+
+export function getPostHogHost(): string {
+  const raw = process.env.EXPO_PUBLIC_POSTHOG_HOST?.trim() ?? '';
+  if (!raw) return DEFAULT_POSTHOG_HOST;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' && parsed.hostname === 'eu.i.posthog.com') {
+      return parsed.origin;
+    }
+  } catch {
+    // Fall through to the default EU ingest host.
+  }
+  return DEFAULT_POSTHOG_HOST;
+}
+
 export function getGoogleIosClientId(): string | null {
   const raw = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
   return raw || null;
