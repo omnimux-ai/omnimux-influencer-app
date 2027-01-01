@@ -137,8 +137,10 @@ export function createProductAnalyticsService(options: ProductAnalyticsServiceOp
         applySession();
         const queued = pendingOperations;
         pendingOperations = [];
-        for (const operation of queued) {
-          runSafely(loaded, operation);
+        if (!isMockSession()) {
+          for (const operation of queued) {
+            runSafely(loaded, operation);
+          }
         }
       } catch {
         client = null;

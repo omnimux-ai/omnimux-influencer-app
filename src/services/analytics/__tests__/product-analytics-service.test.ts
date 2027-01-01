@@ -276,6 +276,8 @@ describe('product analytics service event and screen gating', () => {
     const fake = createFakeClient();
     const service = createService(async () => fake.client);
 
+    // Queued before any snapshot exists, then the app reports mock mode.
+    service.trackScreen('/');
     service.syncSession({
       dataMode: 'mock',
       initialized: false,
@@ -283,7 +285,6 @@ describe('product analytics service event and screen gating', () => {
       token: null,
       accountKey: null,
     });
-    service.trackScreen('/');
     await service.init();
 
     expect(fake.calls).toEqual([]);
