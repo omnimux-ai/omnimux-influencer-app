@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
   hasValidIsoBmffHeader,
+  isPickerCacheCopy,
   normalizePickedVideoDurationSec,
   normalizeUploadMimeType,
   readValidatedUploadBlob,
@@ -11,6 +12,21 @@ import {
 } from '../media-validation';
 
 describe('media validation and R2 presign guard', () => {
+  it('only releases generated picker copies under the current app cache', () => {
+    const root = 'file:///var/mobile/app/Library/Caches';
+    const name = '00000000-0000-4000-8000-000000000000.mp4';
+    const picked = `${root}/ImagePicker/${name}`;
+    expect(isPickerCacheCopy(picked, root)).toBe(true);
+    expect(isPickerCacheCopy(picked.replace('/var/', '/private/var/'), root + '/')).toBe(true);
+    for (const other of [
+      'ph://photo', 'content://video', 'blob:video', 'file:///photos/clip.mov',
+      picked.replace('/app/', '/other/'), picked.replace(name, '../' + name),
+      picked.replace(name, 'clip.mp4'), `${root}/starmiro-frame-sample.jpg`,
+    ]) {
+      expect(isPickerCacheCopy(other, root)).toBe(false);
+    }
+  });
+
   it('flags videos over 30s as needs_trim and rejects <4s or unsupported containers', () => {
     expect(
       validateVideoCandidate({ container: 'mp4', durationSec: 12, width: 1080, height: 1920, fps: 30 }),

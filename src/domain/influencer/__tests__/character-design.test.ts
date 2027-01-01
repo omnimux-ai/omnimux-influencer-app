@@ -3,6 +3,7 @@ import {
   applyCharacterDesignPreset,
   buildCharacterDesignPayload,
   buildCharacterDesignTaskTitle,
+  canKeepCharacterEditor,
   canSubmitCharacterDesign,
   clearCharacterDesignCategory,
   countLockedCharacterCategories,
@@ -131,9 +132,21 @@ describe('character-design taxonomy & presets', () => {
     expect(parsedLive.categories[0].options[0].labelZh).toBe('英国短毛猫');
   });
 
-  it('orders animal categories first for cats/dogs and priority categories first for humans', () => {
+  it('pins visible facial traits before server priority for people and keeps animal ordering', () => {
     const humanOrder = getOrderedCategoriesForCharacterTier('normal').map((c) => c.id);
-    expect(humanOrder.slice(0, 5)).toEqual(['gender', 'body_type', 'hair', 'hair_colour', 'aesthetic']);
+    expect(humanOrder.slice(0, 9)).toEqual([
+      'freak_head', 'eye_shape', 'eye_color', 'freak_face',
+      'gender', 'body_type', 'hair', 'hair_colour', 'aesthetic',
+    ]);
+    const custom = {
+      ...FALLBACK_CHARACTER_DESIGN_TAXONOMY,
+      categoryPriority: ['accessory', 'hair', 'eye_shape'],
+      categories: FALLBACK_CHARACTER_DESIGN_TAXONOMY.categories.filter((c) => c.id !== 'freak_head'),
+    };
+    const ids = getOrderedCategoriesForCharacterTier('normal', custom).map((c) => c.id);
+    expect(ids.slice(0, 5)).toEqual(['eye_shape', 'eye_color', 'freak_face', 'accessory', 'hair']);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).not.toContain('freak_head');
     expect(humanOrder).not.toContain('animal_breed');
 
     const catOrder = getOrderedCategoriesForCharacterTier('cats').map((c) => c.id);
@@ -143,6 +156,15 @@ describe('character-design taxonomy & presets', () => {
 });
 
 describe('character-design state invariants', () => {
+  it('preserves the open guest draft through sign-in but isolates accounts and data modes', () => {
+    expect(canKeepCharacterEditor('guest', 'user_a')).toBe(true);
+    expect(canKeepCharacterEditor('user_a', 'user_a')).toBe(true);
+    expect(canKeepCharacterEditor('user_a', 'guest')).toBe(false);
+    expect(canKeepCharacterEditor('user_a', 'user_b')).toBe(false);
+    expect(canKeepCharacterEditor('mock', 'user_a')).toBe(false);
+    expect(canKeepCharacterEditor('guest', 'mock')).toBe(false);
+  });
+
   it('defaults to normal tier with female character traits and gender locked', () => {
     const initial = createInitialCharacterDesignState();
     expect(initial.tier).toBe('normal');

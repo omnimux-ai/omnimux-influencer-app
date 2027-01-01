@@ -684,6 +684,33 @@ describe('repo-wide design-system & boundary invariants', () => {
     expect(violations).toEqual([]);
   });
 
+  it('keeps adjustable tracks using touch-local coordinates as the touch target', async () => {
+    const files = [...scanRepoFiles('app/**/*.tsx'), ...scanRepoFiles('src/components/**/*.tsx')];
+    const violations: string[] = [];
+    for (const file of files) {
+      const source = await readRepoText(file);
+      if (!source.includes('nativeEvent.locationX')) continue;
+      const sf = parseSource(file, source);
+      const visit = (node: ts.Node): void => {
+        if (ts.isJsxElement(node)) {
+          const attrs = node.openingElement.attributes.getText(sf);
+          if (attrs.includes('accessibilityRole="adjustable"') && attrs.includes('nativeEvent.locationX')) {
+            for (const child of node.children) {
+              const tag = ts.isJsxElement(child) ? child.openingElement : child;
+              if (!ts.isJsxOpeningElement(tag) && !ts.isJsxSelfClosingElement(tag)) continue;
+              if (!tag.attributes.getText(sf).includes('pointerEvents="none"')) {
+                violations.push(`${file}:${lineOf(sf, tag)}: keep decoration out of track hit testing`);
+              }
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+    expect(violations).toEqual([]);
+  });
+
   it('enforces fontSize >= 16 on every <TextInput> style binding to prevent iOS Safari auto-zoom', async () => {
     const files = [
       ...scanRepoFiles('app/**/*.tsx'),

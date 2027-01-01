@@ -62,6 +62,9 @@ export interface CharacterDesignPreset {
 }
 
 const VALID_CHARACTER_TIERS = new Set<CharacterTier>(['normal', 'freak', 'total', 'cats', 'dogs']);
+const FACE_PRIORITY_PREFIX = [
+  'face_shape', 'freak_head', 'eye_shape', 'eye_color', 'face_details', 'freak_face',
+] as const;
 const ANIMAL_PRIORITY_PREFIX = ['animal_breed', 'coat_color', 'coat_pattern'] as const;
 
 export const FALLBACK_CHARACTER_DESIGN_TAXONOMY: CharacterDesignTaxonomy = {
@@ -2951,7 +2954,7 @@ export function isCharacterAnimalTier(tier: CharacterTier): boolean {
 }
 
 /**
- * Returns visible categories ordered consistently with Gateway web, pinning animal-specific traits first for cats/dogs.
+ * Pin the visible facial or animal traits, then preserve catalog priority for the remaining controls.
  */
 export function getOrderedCategoriesForCharacterTier(
   tier: CharacterTier,
@@ -2967,9 +2970,8 @@ export function getOrderedCategoriesForCharacterTier(
     orderedIds.push(id);
   };
 
-  if (isCharacterAnimalTier(tier)) {
-    for (const id of ANIMAL_PRIORITY_PREFIX) pushId(id);
-  }
+  const prefix = isCharacterAnimalTier(tier) ? ANIMAL_PRIORITY_PREFIX : FACE_PRIORITY_PREFIX;
+  for (const id of prefix) pushId(id);
   for (const id of taxonomy.categoryPriority) pushId(id);
   for (const cat of taxonomy.categories) pushId(cat.id);
 

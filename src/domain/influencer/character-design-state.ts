@@ -18,6 +18,7 @@ import {
   type CharacterDesignPreset,
   type CharacterDesignTaxonomy,
 } from './character-design-taxonomy';
+import { isLiveAccountScope, type IdentityStorageScope } from './identity-scope';
 import { quoteCharacterCredits } from './pricing';
 import type { CharacterTier, Selection } from './types';
 
@@ -38,6 +39,33 @@ export interface CharacterDesignDraftState {
   refPhoto: CharacterDesignRefPhoto | null;
   cloudRefs?: Partial<Record<CnCharacterCloudSlot, CharacterDesignCloudRef>>;
   presetHint?: string;
+}
+
+export type CharacterReferenceImage = {
+  uri: string;
+  bytes?: number;
+  mimeType?: string;
+};
+
+/** Only the open guest editor may carry local picks through its sign-in prompt. */
+export function canKeepCharacterEditor(
+  previous: IdentityStorageScope,
+  next: IdentityStorageScope,
+): boolean {
+  return previous === next || (previous === 'guest' && isLiveAccountScope(next));
+}
+
+export function applyCharacterDesignReference(
+  state: CharacterDesignDraftState,
+  image: CharacterReferenceImage,
+): CharacterDesignDraftState {
+  return {
+    ...state,
+    refPhoto: {
+      uri: image.uri,
+      meta: { bytes: image.bytes, mimeType: image.mimeType },
+    },
+  };
 }
 
 const DEFAULT_FEMALE_SELECTION_CANDIDATES: Selection = {

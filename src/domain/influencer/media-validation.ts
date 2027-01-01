@@ -32,6 +32,18 @@ export function hasValidIsoBmffHeader(bytes: Uint8Array): boolean {
   return VALID_ISOBMFF_BOX_TYPES.has(boxType);
 }
 
+export function isPickerCacheCopy(uri: string, cacheUri: string): boolean {
+  if (!cacheUri.startsWith('file:///')) return false;
+  // iOS may spell the same sandbox path with or without /private.
+  const normalizeCacheUri = (value: string) =>
+    value.replace(/^file:\/\/\/private\/var\//, 'file:///var/');
+  const pickerCachePrefix = `${normalizeCacheUri(cacheUri).replace(/\/$/, '')}/ImagePicker/`;
+  const normalizedUri = normalizeCacheUri(uri);
+  if (!normalizedUri.startsWith(pickerCachePrefix)) return false;
+  const fileName = normalizedUri.slice(pickerCachePrefix.length);
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\.[a-z0-9]+)?$/i.test(fileName);
+}
+
 export function normalizePickedVideoDurationSec(
   rawDuration: number | null | undefined,
   platformOS: string,

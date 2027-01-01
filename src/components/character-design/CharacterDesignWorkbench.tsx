@@ -13,12 +13,10 @@ import { BackHandler, Platform, View } from 'react-native';
 import { BUNDLED_CHARACTER_DESIGN_ASSET_KEYS } from '@/assets/character-design-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { useLikenessConsentGate } from '@/components/ui/LikenessConsentSheet';
-import { getApiBaseUrl, getAppEdition, getPublicAssetMarket } from '@/config/env';
+import { getAppEdition, getPublicAssetMarket } from '@/config/env';
 import {
-  CN_CHARACTER_CLOUD_SLOTS,
   CN_CHARACTER_DESIGN_TAXONOMY,
   isCnCharacterCloudSlot,
-  isCnCloudPlaceholderOptionId,
   quoteCnCharacterDesignCredits,
   usesCnDomesticCharacterDesign,
   type CharacterDesignCloudRef,
@@ -26,7 +24,9 @@ import {
 } from '@/domain/influencer/character-design-cn';
 import {
   applyCharacterDesignPreset,
+  applyCharacterDesignReference,
   buildCharacterDesignTaskTitle,
+  canKeepCharacterEditor,
   canSubmitCharacterDesign,
   clearCharacterDesignCategory,
   createInitialCharacterDesignState,
@@ -39,6 +39,7 @@ import {
   toggleCharacterDesignLock,
   toggleCharacterDesignOption,
   type CharacterDesignDraftState,
+  type CharacterReferenceImage,
 } from '@/domain/influencer/character-design-state';
 import {
   extractCharacterDesignBundledKey,
@@ -56,7 +57,6 @@ import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import { getMockRetouchAssetLabelLocalized } from '@/domain/influencer/styling-labels-en';
 import type { CharacterTier } from '@/domain/influencer/types';
 import { useLocale, useT } from '@/i18n';
-import { pickValidatedAlbumImages } from '@/services/api/album-picker';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useCharacterTaxonomyQuery } from '@/services/api/queries/useCharacterTaxonomyQuery';
 import { MOCK_RETOUCH_CLOUD_ASSETS } from '@/services/api/starmiro-catalog';
@@ -73,6 +73,7 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 import { CharacterDesignDock } from './CharacterDesignDock';
 import {
   CHARACTER_DESIGN_TIER_TAB_ID,
+  getSelectedTraitEntries,
   resolveCnLocalCharacterOptionImage,
 } from './CharacterDesignHelpers';
 import {
@@ -82,7 +83,6 @@ import {
 import {
   CharacterDesignStage,
   type CharacterDesignPreviewTarget,
-  type SelectedTraitEntry,
 } from './CharacterDesignStage';
 import { characterDesignStyles as styles } from './styles';
 
@@ -102,9 +102,19 @@ const DEFAULT_CN_SUBCATEGORIES: Record<CnCharacterCloudSlot, string> = {
   accessory: 'all',
 };
 
-export function CharacterDesignWorkbench({
+export function CharacterDesignWorkbench(props: CharacterDesignWorkbenchProps) {
+  const scope = useAuthStore((s) => resolveIdentityStorageScope(s) ?? 'guest');
+  const [editor, setEditor] = useState({ scope, key: 0 });
+  if (editor.scope !== scope) {
+    setEditor({ scope, key: canKeepCharacterEditor(editor.scope, scope) ? editor.key : editor.key + 1 });
+  }
+  return <ScopedCharacterDesignWorkbench key={editor.key} storageScope={scope} {...props} />;
+}
+
+function ScopedCharacterDesignWorkbench({
   workbenchRef,
-}: CharacterDesignWorkbenchProps) {
+  storageScope,
+}: CharacterDesignWorkbenchProps & { storageScope: string }) {
   const accent = useThemeAccent();
   const t = useT();
   const locale = useLocale();
@@ -116,12 +126,6 @@ export function CharacterDesignWorkbench({
   const market = getPublicAssetMarket();
 
   const dataMode = useAuthStore((s) => s.dataMode);
-  const isGuest = useAuthStore((s) => s.isGuest);
-  const token = useAuthStore((s) => s.token);
-  const accountKey = useAuthStore((s) => s.accountKey);
-  const storageScope =
-    resolveIdentityStorageScope({ dataMode, isGuest, token, accountKey }) ?? 'guest';
-
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
   const imageModelPricesUsd = useWorkbenchStore((s) => s.imageModelPricesUsd);
   const imageModelVersionPricesUsd = useWorkbenchStore((s) => s.imageModelVersionPricesUsd);
@@ -156,8 +160,13 @@ export function CharacterDesignWorkbench({
     setDraft(next);
   }, []);
 
+  const orderedCategories = useMemo(
+    () => getOrderedCategoriesForCharacterTier(draft.tier, taxonomy),
+    [draft.tier, taxonomy],
+  );
+
   const [activeCatId, setActiveCatId] = useState<string | null>(
-    isCnDomestic ? 'hair' : CHARACTER_DESIGN_TIER_TAB_ID,
+    isCnDomestic ? orderedCategories[0]?.id ?? null : CHARACTER_DESIGN_TIER_TAB_ID,
   );
   const [cloudSubcats, setCloudSubcats] = useState<Record<CnCharacterCloudSlot, string>>(
     DEFAULT_CN_SUBCATEGORIES,
@@ -168,16 +177,18 @@ export function CharacterDesignWorkbench({
 
   const activeCloudSlot: CnCharacterCloudSlot | null =
     isCnDomestic && isCnCharacterCloudSlot(activeCatId) ? activeCatId : null;
-  const activeCloudSubcategory = activeCloudSlot ? cloudSubcats[activeCloudSlot] : 'all';
+  // Keep the original first-visit hair pool available to randomize before opening the Hair tab.
+  const catalogSlot = isCnDomestic && activeCatId === 'face_shape' ? 'hair' : activeCloudSlot;
+  const activeCloudSubcategory = catalogSlot ? cloudSubcats[catalogSlot] : 'all';
   const activeCloudSeed = useMemo(
-    () => (activeCloudSlot ? getInitialPublicStyleBrowseSeed(activeCloudSlot) : undefined),
-    [activeCloudSlot],
+    () => (catalogSlot ? getInitialPublicStyleBrowseSeed(catalogSlot) : undefined),
+    [catalogSlot],
   );
 
-  const cloudCatalog = usePublicStyleCatalog(activeCloudSlot ?? undefined, {
-    enabled: isCnDomestic && dataMode === 'live' && Boolean(activeCloudSlot),
+  const cloudCatalog = usePublicStyleCatalog(catalogSlot ?? undefined, {
+    enabled: isCnDomestic && dataMode === 'live' && Boolean(catalogSlot),
     browseSeed: activeCloudSeed,
-    subcategory: activeCloudSlot === 'hair' ? undefined : activeCloudSubcategory,
+    subcategory: catalogSlot === 'hair' ? undefined : activeCloudSubcategory,
   });
 
   const mockCloudPoolBySlot = useMemo<Record<CnCharacterCloudSlot, readonly CharacterDesignCloudRef[]>>(() => {
@@ -198,12 +209,12 @@ export function CharacterDesignWorkbench({
   }, [locale]);
 
   const cloudItems = useMemo<readonly CharacterDesignCloudRef[]>(() => {
-    if (!isCnDomestic || !activeCloudSlot) return [];
+    if (!isCnDomestic || !catalogSlot) return [];
     if (dataMode === 'mock') {
-      return mockCloudPoolBySlot[activeCloudSlot];
+      return mockCloudPoolBySlot[catalogSlot];
     }
     const filteredCards =
-      activeCloudSlot === 'hair' && activeCloudSubcategory !== 'all'
+      catalogSlot === 'hair' && activeCloudSubcategory !== 'all'
         ? cloudCatalog.cards.filter(
             (card) => getFemaleHairstyleByAssetId(card.asset.id)?.category === activeCloudSubcategory,
           )
@@ -216,7 +227,7 @@ export function CharacterDesignWorkbench({
         card.asset.variants.find((v) => v.key === variantKey) ?? card.asset.variants[0];
       if (!variant?.imageUrl) continue;
       items.push({
-        slot: activeCloudSlot,
+        slot: catalogSlot,
         assetId: card.asset.id,
         revision: card.asset.revision,
         variant: variant.key,
@@ -231,7 +242,7 @@ export function CharacterDesignWorkbench({
     }
     return items;
   }, [
-    activeCloudSlot,
+    catalogSlot,
     activeCloudSubcategory,
     cloudCatalog.cards,
     dataMode,
@@ -242,10 +253,10 @@ export function CharacterDesignWorkbench({
 
   const loadedCloudPoolRef = useRef<Partial<Record<CnCharacterCloudSlot, readonly CharacterDesignCloudRef[]>>>({});
   useEffect(() => {
-    if (isCnDomestic && activeCloudSlot && cloudItems.length > 0) {
-      loadedCloudPoolRef.current[activeCloudSlot] = cloudItems;
+    if (isCnDomestic && catalogSlot && cloudItems.length > 0) {
+      loadedCloudPoolRef.current[catalogSlot] = cloudItems;
     }
-  }, [activeCloudSlot, cloudItems, isCnDomestic]);
+  }, [catalogSlot, cloudItems, isCnDomestic]);
 
   useEffect(() => {
     setCharacterDesignDraft(storageScope, draft);
@@ -256,11 +267,6 @@ export function CharacterDesignWorkbench({
       void refreshLivePricing();
     }
   }, [dataMode, refreshLivePricing]);
-
-  const orderedCategories = useMemo(
-    () => getOrderedCategoriesForCharacterTier(draft.tier, taxonomy),
-    [draft.tier, taxonomy],
-  );
 
   const bundledAssetKeySet = useMemo(
     () => new Set(BUNDLED_CHARACTER_DESIGN_ASSET_KEYS),
@@ -290,19 +296,10 @@ export function CharacterDesignWorkbench({
     }
   }, [activeCatId, bundledAssetKeySet, isCnDomestic, orderedCategories]);
 
-  const selectedEntries = useMemo<SelectedTraitEntry[]>(() => {
-    const entries: SelectedTraitEntry[] = [];
-    for (const cat of orderedCategories) {
-      const vals = draft.selection[cat.id];
-      if (!vals?.length) continue;
-      for (const vid of vals) {
-        if (isCnCloudPlaceholderOptionId(vid)) continue;
-        const opt = cat.options.find((o) => o.id === vid);
-        if (opt) entries.push({ cat, opt });
-      }
-    }
-    return entries;
-  }, [draft.selection, orderedCategories]);
+  const selectedEntries = useMemo(
+    () => getSelectedTraitEntries(orderedCategories, draft, isCnDomestic, locale),
+    [draft, isCnDomestic, locale, orderedCategories],
+  );
 
   const previewCategory = useMemo(
     () =>
@@ -495,7 +492,7 @@ export function CharacterDesignWorkbench({
         return cats.some((c) => c.id === curr)
           ? curr
           : isCnDomestic
-            ? CN_CHARACTER_CLOUD_SLOTS[0]
+            ? cats[0]?.id ?? null
             : CHARACTER_DESIGN_TIER_TAB_ID;
       });
       showToast(
@@ -508,33 +505,14 @@ export function CharacterDesignWorkbench({
     [commitDraft, isCnDomestic, locale, showToast, t, taxonomy],
   );
 
-  const handlePickFromAlbum = useCallback(() => {
-    likenessConsent.ensureConsent(() => {
-      void (async () => {
-        const picked = await pickValidatedAlbumImages({ limit: 1 });
-        if (picked.status === 'canceled') return;
-        if (picked.status === 'error') {
-          showToast(picked.reason || t('common.loadFailed'), 'error');
-          return;
-        }
-        const first = picked.images[0];
-        if (!first) {
-          showToast(picked.firstError || t('common.loadFailed'), 'error');
-          return;
-        }
-        commitDraft({
-          ...draftRef.current,
-          refPhoto: {
-            uri: first.uri,
-            meta: { bytes: first.bytes, mimeType: first.mimeType },
-          },
-        });
-        setPreviewTarget(null);
-        setActiveSheet(null);
-        showToast(t('charDesign.refLoaded'), 'success');
-      })();
-    });
-  }, [commitDraft, likenessConsent, showToast, t]);
+  const handleApplyReference = useCallback(
+    (image: CharacterReferenceImage) => {
+      commitDraft(applyCharacterDesignReference(draftRef.current, image));
+      setPreviewTarget(null);
+      setActiveSheet(null);
+    },
+    [commitDraft],
+  );
 
   const handleTakePhoto = useCallback(() => {
     likenessConsent.ensureConsent(() => {
@@ -573,19 +551,14 @@ export function CharacterDesignWorkbench({
           showToast(validation.reason || t('common.loadFailed'), 'error');
           return;
         }
-        commitDraft({
-          ...draftRef.current,
-          refPhoto: {
-            uri: optimized.uri,
-            meta: { bytes: effectiveBytes, mimeType: optimized.mimeType },
-          },
+        handleApplyReference({
+          uri: optimized.uri,
+          bytes: effectiveBytes,
+          mimeType: optimized.mimeType,
         });
-        setPreviewTarget(null);
-        setActiveSheet(null);
-        showToast(t('charDesign.refLoaded'), 'success');
       })();
     });
-  }, [commitDraft, likenessConsent, showToast, t]);
+  }, [handleApplyReference, likenessConsent, showToast, t]);
 
   const handleLoadSampleRef = useCallback(() => {
     commitDraft({
@@ -680,10 +653,8 @@ export function CharacterDesignWorkbench({
         accent={accent}
         t={t}
         locale={locale}
-        apiBaseUrl={getApiBaseUrl()}
         isCnDomestic={isCnDomestic}
         draft={draft}
-        taxonomy={taxonomy}
         firstCategoryId={orderedCategories[0]?.id ?? CHARACTER_DESIGN_TIER_TAB_ID}
         selectedEntries={selectedEntries}
         previewTarget={previewTarget}
@@ -746,13 +717,12 @@ export function CharacterDesignWorkbench({
         dataMode={dataMode}
         isCnDomestic={isCnDomestic}
         taxonomy={taxonomy}
-        orderedCategories={orderedCategories}
         draft={draft}
         selectedEntries={selectedEntries}
         activeSheet={activeSheet}
         quotedCredits={quotedCredits}
         submitting={submitting}
-        likenessConsentSheet={likenessConsent.sheet}
+        likenessConsent={likenessConsent}
         onClose={() => setActiveSheet(null)}
         onJumpCategory={(catId) => {
           setPreviewTarget(null);
@@ -762,7 +732,7 @@ export function CharacterDesignWorkbench({
         onClearCategory={handleClearCategory}
         onResetAll={handleResetAll}
         onConfirmGenerate={() => void handleConfirmGenerate()}
-        onPickFromAlbum={handlePickFromAlbum}
+        onApplyReference={handleApplyReference}
         onTakePhoto={handleTakePhoto}
         onLoadSampleRef={handleLoadSampleRef}
         onRemoveRefPhoto={handleRemoveRefPhoto}

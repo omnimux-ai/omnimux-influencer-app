@@ -1152,14 +1152,13 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
 
   // Character Design
   'charDesign.title': 'Character Design',
-  'charDesign.uploadRef': 'Add Reference',
-  'charDesign.changeRef': 'Change Photo',
+  'charDesign.uploadRef': 'Import reference',
+  'charDesign.changeRef': 'Change reference',
   'charDesign.removeRef': 'Remove Photo',
-  'charDesign.uploadRefTitle': 'Reference Photo',
-  'charDesign.changeRefTitle': 'Change Reference',
+  'charDesign.uploadRefTitle': 'Import reference',
+  'charDesign.changeRefTitle': 'Change reference',
   'charDesign.loadSampleRef': 'Use Sample Photo',
   'charDesign.sampleRefLoaded': 'Sample reference loaded',
-  'charDesign.refLoaded': 'Reference photo loaded',
   'charDesign.refRemoved': 'Reference photo removed',
   'charDesign.randomA11y': 'Randomize traits',
   'charDesign.presetsA11y': 'Presets',

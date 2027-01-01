@@ -18,6 +18,7 @@ import {
 } from '../character-design-cn';
 import {
   applyCharacterDesignPreset,
+  applyCharacterDesignReference,
   canSubmitCharacterDesign,
   clearCharacterDesignCategory,
   countSelectedCharacterTraits,
@@ -117,6 +118,15 @@ describe('CN domestic character design taxonomy & presets', () => {
     }
   });
 
+  it('opens the domestic editor on face shape and keeps related traits together', () => {
+    const categories = getOrderedCategoriesForCharacterTier('normal', CN_CHARACTER_DESIGN_TAXONOMY);
+    expect(categories.map((cat) => cat.id)).toEqual([
+      'face_shape', 'eye_shape', 'eye_color', 'face_details', 'skin_tone', 'age',
+      'hair', 'hair_colour', 'makeup', 'body_type', 'height', 'proportions',
+      'costume', 'accessory',
+    ]);
+  });
+
   it('validates every CN preset against CN taxonomy visibility', () => {
     const ordered = getOrderedCategoriesForCharacterTier('normal', CN_CHARACTER_DESIGN_TAXONOMY);
     const validByCat = new Map(ordered.map((c) => [c.id, new Set(c.options.map((o) => o.id))]));
@@ -145,6 +155,22 @@ describe('CN domestic character design state transitions', () => {
 
     const overseasDraft = createInitialCharacterDesignState();
     expect(isDraftCompatibleWithTaxonomy(overseasDraft, CN_CHARACTER_DESIGN_TAXONOMY)).toBe(false);
+  });
+
+  it('replaces only the portrait with a picked photo or frame and drops previous upload metadata', () => {
+    const draft = {
+      ...toggleCharacterDesignCloudRef(createInitialCnCharacterDesignState(), SAMPLE_CLOUD_REFS.hair).state,
+      selection: { face_shape: ['oval'] },
+      refPhoto: { uri: 'file:///old.jpg', remoteUrl: 'https://example.org/old.jpg', remoteExpiresAt: 123 },
+    };
+    for (const uri of ['file:///photo.jpg', 'file:///frame.jpg', 'blob:https://example.org/frame']) {
+      const meta = { mimeType: 'image/jpeg', bytes: 4096 };
+      const next = applyCharacterDesignReference(draft, { uri, ...meta });
+      expect(next).toEqual({ ...draft, refPhoto: { uri, meta } });
+      expect(next.locks.hair).toBe(true);
+      expect(next.selection.face_shape).toEqual(['oval']);
+      expect(draft.refPhoto.uri).toBe('file:///old.jpg');
+    }
   });
 
   it('toggles, locks, counts, rolls, and clears cloud refs without placeholder leaks', () => {

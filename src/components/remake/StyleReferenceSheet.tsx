@@ -1,4 +1,4 @@
-import { File } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -13,7 +13,7 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -37,9 +37,11 @@ import {
   type VideoFrameScrubberHandle,
 } from '@/components/ui/VideoFrameScrubber';
 import { buildTemplateRefVideo } from '@/domain/influencer/explore-adapter';
+import { validateAlbumIdentityCandidates } from '@/domain/influencer/identity-import';
 import { resolveIdentityStorageScope } from '@/domain/influencer/identity-scope';
 import { classifyMediaSaveError } from '@/domain/influencer/media-save';
 import {
+  isPickerCacheCopy,
   normalizePickedVideoDurationSec,
   validateImageCandidate,
 } from '@/domain/influencer/media-validation';
@@ -94,17 +96,43 @@ export interface StyleReferenceSheetProps {
   onCommitMode: (dim: StyleDimensionId, viewMode: 'extracted' | 'original') => void;
 }
 
-function cleanupTempCachedVideo(uri?: string | null): void {
-  if (!uri || Platform.OS === 'web') return;
-  if (!uri.startsWith('file://') || !uri.includes('starmiro-extract-')) return;
+export interface CharacterReferenceSheetProps {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  onApply: (input: StyleReferenceInput) => void;
+  sourceActions: ReactNode;
+  ensureConsent: (action: () => void) => void;
+  overlay: ReactNode;
+}
+
+type ReferenceSheetContentProps =
+  | ({ kind: 'style' } & Omit<StyleReferenceSheetProps, 'visible'>)
+  | ({ kind: 'character' } & Omit<CharacterReferenceSheetProps, 'visible'>);
+
+function deleteOwnedCacheFile(uri: string): void {
+  if (Platform.OS === 'web' || !uri.startsWith('file://')) return;
   try {
     const file = new File(uri);
     if (file.exists) {
       file.delete();
     }
   } catch {
-    // Best-effort temp video cleanup.
+    // Cache cleanup is best-effort.
   }
+}
+
+function cleanupTempCachedVideo(uri?: string | null): void {
+  if (uri?.includes('starmiro-extract-')) deleteOwnedCacheFile(uri);
+}
+
+function cleanupAlbumPickerVideo(uri: string): void {
+  if (Platform.OS === 'web') {
+    if (uri.startsWith('blob:')) URL.revokeObjectURL(uri);
+    return;
+  }
+
+  if (isPickerCacheCopy(uri, Paths.cache.uri)) deleteOwnedCacheFile(uri);
 }
 
 function deriveInitialSheetState(
@@ -116,46 +144,11 @@ function deriveInitialSheetState(
   viewMode: 'extracted' | 'original';
   draftFromVideo: boolean;
 } {
-  if (rec?.status === 'succeeded' && (rec.extractedUri || rec.extractedRemoteUrl)) {
+  const canCompare = rec?.status === 'succeeded' && Boolean(rec.extractedUri || rec.extractedRemoteUrl);
+  if (rec && (canCompare || rec.sourceUri)) {
     return {
-      phase: 'compare',
-      viewMode: rec.viewMode === 'original' ? 'original' : 'extracted',
-      draftFromVideo: rec.sourceKind === 'video_frame',
-      draftInput: {
-        uri: rec.sourceUri,
-        label: rec.sourceLabel,
-        sourceKind: rec.sourceKind,
-        sourceTimeSec: rec.sourceTimeSec,
-        sourceDurationSec: rec.sourceDurationSec,
-        sourceAspectRatio: rec.sourceAspectRatio,
-        mimeType: rec.sourceMimeType,
-        bytes: rec.sourceBytes,
-        remoteUrl: rec.sourceRemoteUrl,
-      },
-    };
-  }
-  if (rec?.status === 'failed' && rec.sourceUri) {
-    return {
-      phase: 'error',
-      viewMode: 'extracted',
-      draftFromVideo: rec.sourceKind === 'video_frame',
-      draftInput: {
-        uri: rec.sourceUri,
-        label: rec.sourceLabel,
-        sourceKind: rec.sourceKind,
-        sourceTimeSec: rec.sourceTimeSec,
-        sourceDurationSec: rec.sourceDurationSec,
-        sourceAspectRatio: rec.sourceAspectRatio,
-        mimeType: rec.sourceMimeType,
-        bytes: rec.sourceBytes,
-        remoteUrl: rec.sourceRemoteUrl,
-      },
-    };
-  }
-  if (rec?.sourceUri) {
-    return {
-      phase: 'ready',
-      viewMode: 'extracted',
+      phase: canCompare ? 'compare' : rec.status === 'failed' ? 'error' : 'ready',
+      viewMode: canCompare && rec.viewMode === 'original' ? 'original' : 'extracted',
       draftFromVideo: rec.sourceKind === 'video_frame',
       draftInput: {
         uri: rec.sourceUri,
@@ -193,7 +186,7 @@ function deriveInitialSheetState(
   };
 }
 
-function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visible'>) {
+function ReferenceSheetContent(props: ReferenceSheetContentProps) {
   const accent = useThemeAccent();
   const t = useT();
   const locale = useLocale();
@@ -214,11 +207,20 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     (s) => s.importStyleReferenceVideoFromLink,
   );
 
-  const dimMeta = getStyleExtractDimMeta(props.dim, locale);
+  const style = props.kind === 'style' ? props : null;
+  const character = props.kind === 'character' ? props : null;
+  const dim = style?.dim;
+  const referenceMeta = props.kind === 'style'
+    ? getStyleExtractDimMeta(props.dim, locale)
+    : { title: props.title };
+  const dimMeta = 'label' in referenceMeta ? referenceMeta : null;
+  const referenceLabel = dimMeta
+    ? t('styleDock.customLabel', { dim: dimMeta.label })
+    : t('charDesign.refThumbLabel');
+  const existingRecord = style?.existingRecord ?? null;
+  const existingCustomImage = style?.existingCustomImage ?? null;
 
-  const [initial] = useState(() =>
-    deriveInitialSheetState(props.existingRecord, props.existingCustomImage),
-  );
+  const [initial] = useState(() => deriveInitialSheetState(existingRecord, existingCustomImage));
   const [phase, setPhase] = useState<StyleReferenceSheetPhase>(initial.phase);
   const [scrubberOrigin, setScrubberOrigin] = useState<StyleScrubberOrigin>('current');
   const [draftFromVideo, setDraftFromVideo] = useState(initial.draftFromVideo);
@@ -242,6 +244,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   const scrubberRef = useRef<VideoFrameScrubberHandle | null>(null);
   const pendingTempUrisRef = useRef<Set<string>>(new Set());
   const pendingTempVideoUrisRef = useRef<Set<string>>(new Set());
+  const albumVideoUriRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -249,24 +252,26 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       mountedRef.current = false;
     };
   }, []);
-  const existingSourceUriRef = useRef(props.existingRecord?.sourceUri);
-  const existingCustomUriRef = useRef(props.existingCustomImage?.uri);
+  const existingSourceUri = existingRecord?.sourceUri;
+  const existingCustomUri = existingCustomImage?.uri;
+  const existingSourceUriRef = useRef(existingSourceUri);
+  const existingCustomUriRef = useRef(existingCustomUri);
 
   useEffect(() => {
-    existingSourceUriRef.current = props.existingRecord?.sourceUri;
-    existingCustomUriRef.current = props.existingCustomImage?.uri;
-  }, [props.existingCustomImage?.uri, props.existingRecord?.sourceUri]);
+    existingSourceUriRef.current = existingSourceUri;
+    existingCustomUriRef.current = existingCustomUri;
+  }, [existingCustomUri, existingSourceUri]);
 
   useEffect(() => {
-    if (dataMode !== 'live' || !draftInput?.uri || draftInput.remoteUrl) return;
+    if (!dim || dataMode !== 'live' || !draftInput?.uri || draftInput.remoteUrl) return;
     preuploadLocalImage(draftInput.uri, {
-      tag: `style-extract-${props.dim}`,
+      tag: `style-extract-${dim}`,
       knownMeta: {
         bytes: draftInput.bytes,
         mimeType: draftInput.mimeType,
       },
     });
-  }, [dataMode, draftInput, preuploadLocalImage, props.dim]);
+  }, [dataMode, dim, draftInput, preuploadLocalImage]);
 
   const cleanupUncommittedDraft = useCallback(() => {
     for (const uri of pendingTempUrisRef.current) {
@@ -280,12 +285,19 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     pendingTempUrisRef.current.clear();
   }, []);
 
+  const cleanupAlbumVideo = useCallback(() => {
+    const uri = albumVideoUriRef.current;
+    albumVideoUriRef.current = null;
+    if (uri) cleanupAlbumPickerVideo(uri);
+  }, []);
+
   const cleanupTempVideos = useCallback(() => {
+    cleanupAlbumVideo();
     for (const uri of pendingTempVideoUrisRef.current) {
       cleanupTempCachedVideo(uri);
     }
     pendingTempVideoUrisRef.current.clear();
-  }, []);
+  }, [cleanupAlbumVideo]);
 
   useEffect(() => {
     clearToast();
@@ -296,6 +308,27 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   }, [cleanupTempVideos, cleanupUncommittedDraft, clearToast]);
 
   const busy = pickingMedia || linkImporting || capturing || savingFrame || submittingExtract;
+
+  const isSourceSessionActive = () =>
+    mountedRef.current &&
+    (!character || resolveIdentityStorageScope(useAuthStore.getState()) === storageScope);
+
+  const chooseSource = (action: () => void) => {
+    if (busy) return;
+    const choose = () => {
+      if (isSourceSessionActive()) action();
+    };
+    if (character) character.ensureConsent(choose);
+    else choose();
+  };
+
+  const acceptCharacterReference = (input: StyleReferenceInput) => {
+    if (!character) return;
+    character.onApply(input);
+    pendingTempUrisRef.current.delete(input.uri);
+    cleanupTempVideos();
+    character.onClose();
+  };
 
   const handleRequestClose = () => {
     if (busy) return;
@@ -313,14 +346,15 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   };
 
   const handleOpenCurrentVideoScrubber = () => {
-    if (!props.refVideo) return;
+    const refVideo = style?.refVideo;
+    if (!refVideo) return;
     openScrubberWithVideo(
       {
-        uri: props.refVideo.uri,
-        fileName: props.refVideo.fileName || t('styleRef.currentVideo'),
-        durationSec: props.refVideo.durationSec || 10,
-        cover: props.refVideo.cover,
-        isRealVideo: isPlayableVideoUri(props.refVideo.uri),
+        uri: refVideo.uri,
+        fileName: refVideo.fileName || t('styleRef.currentVideo'),
+        durationSec: refVideo.durationSec || 10,
+        cover: refVideo.cover,
+        isRealVideo: isPlayableVideoUri(refVideo.uri),
       },
       'current',
     );
@@ -329,6 +363,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   const handlePickAlbumMedia = async () => {
     if (busy) return;
     setPickingMedia(true);
+    let unclaimedVideoUri: string | null = null;
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
@@ -346,6 +381,8 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         fileName: asset.fileName,
         uri: asset.uri,
       });
+      if (mediaKind === 'video') unclaimedVideoUri = asset.uri;
+      if (!isSourceSessionActive()) return;
 
       if (mediaKind === 'video') {
         const container = resolveStyleReferenceContainer({
@@ -365,6 +402,9 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
           showToast(check.reason, 'error');
           return;
         }
+        cleanupAlbumVideo();
+        albumVideoUriRef.current = asset.uri;
+        unclaimedVideoUri = null;
         openScrubberWithVideo(
           {
             uri: asset.uri,
@@ -383,6 +423,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         knownMime: asset.mimeType,
         fallbackMime: 'image/jpeg',
       });
+      if (!isSourceSessionActive()) return;
       const optimized = await optimizeLocalImageForUpload({
         uri: asset.uri,
         bytes: meta.bytes > 0 ? meta.bytes : asset.fileSize,
@@ -391,6 +432,25 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         height: asset.height > 0 ? asset.height : undefined,
       });
       const effectiveBytes = optimized.bytes ?? (meta.bytes > 0 ? meta.bytes : asset.fileSize);
+      if (!isSourceSessionActive()) {
+        if (optimized.optimized) deleteOwnedCacheFile(optimized.uri);
+        return;
+      }
+      if (character) {
+        const { accepted, firstError } = validateAlbumIdentityCandidates(
+          [{ uri: optimized.uri, bytes: effectiveBytes ?? 0, mimeType: optimized.mimeType }],
+          1,
+          locale,
+        );
+        const photo = accepted[0];
+        if (!photo) {
+          if (optimized.optimized) deleteOwnedCacheFile(optimized.uri);
+          showToast(firstError || t('onboarding.imageInvalid'), 'error');
+          return;
+        }
+        acceptCharacterReference({ ...photo, label: referenceLabel, sourceKind: 'album' });
+        return;
+      }
       if (effectiveBytes && effectiveBytes > 0) {
         const check = validateImageCandidate(
           { bytes: effectiveBytes, mimeType: optimized.mimeType },
@@ -403,7 +463,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       }
       setDraftInput({
         uri: optimized.uri,
-        label: t('styleDock.customLabel', { dim: dimMeta.label }),
+        label: referenceLabel,
         sourceKind: 'album',
         mimeType: optimized.mimeType,
         bytes: effectiveBytes,
@@ -412,13 +472,15 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       setPhase('ready');
     } catch {
       const perm = await ImagePicker.getMediaLibraryPermissionsAsync().catch(() => null);
+      if (!isSourceSessionActive()) return;
       if (perm && perm.status === 'denied' && perm.canAskAgain === false) {
         showToast(t('styleRef.permDenied'), 'error');
       } else {
         showToast(t('styleRef.albumReadFailed'), 'error');
       }
     } finally {
-      setPickingMedia(false);
+      if (unclaimedVideoUri) cleanupAlbumPickerVideo(unclaimedVideoUri);
+      if (mountedRef.current) setPickingMedia(false);
     }
   };
 
@@ -428,7 +490,16 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     setLinkImporting(true);
     try {
       const res = await importStyleReferenceVideoFromLink(linkUrlInput);
+      if (!isSourceSessionActive()) {
+        if (res.ok) cleanupTempCachedVideo(res.video.tempCacheUri);
+        return;
+      }
       if (res.ok) {
+        if (character && dataMode === 'live' && !res.video.isRealVideo) {
+          cleanupTempCachedVideo(res.video.tempCacheUri);
+          setLinkError(t('store.wb.videoUrlUnavailable'));
+          return;
+        }
         if (res.video.tempCacheUri) {
           pendingTempVideoUrisRef.current.add(res.video.tempCacheUri);
         }
@@ -451,15 +522,20 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       } else {
         setLinkError(res.reason);
       }
+    } catch (err) {
+      if (isSourceSessionActive()) {
+        setLinkError(err instanceof Error && err.message ? err.message : t('store.wb.linkImportFailed'));
+      }
     } finally {
-      setLinkImporting(false);
+      if (mountedRef.current) setLinkImporting(false);
     }
   };
 
   const handleConfirmTemplateSelection = () => {
     if (!selectedTemplate) return;
     const video = buildTemplateRefVideo(selectedTemplate, dataMode);
-    if (!video) {
+    const isRealVideo = isPlayableVideoUri(video?.uri);
+    if (!video || (character && dataMode === 'live' && !isRealVideo)) {
       showToast(t('retouch.templateUnavailable'), 'info');
       return;
     }
@@ -470,23 +546,27 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         fileName: video.fileName,
         durationSec: video.durationSec,
         cover: video.cover,
-        isRealVideo: isPlayableVideoUri(video.uri),
+        isRealVideo,
       },
       'template',
     );
   };
 
-  const resolveCurrentCapturedFrame = async (): Promise<StyleReferenceInput> => {
+  const resolveCurrentCapturedFrame = async (): Promise<StyleReferenceInput | null> => {
     if (!scrubberRef.current) {
       throw new Error(t('styleRef.selectVideoFirst'));
     }
     const frame = await scrubberRef.current.captureCurrentFrame();
+    if (!isSourceSessionActive()) {
+      if (frame.isTempFile) cleanupCapturedFrameFile(frame.uri);
+      return null;
+    }
     if (frame.isTempFile) {
       pendingTempUrisRef.current.add(frame.uri);
     }
     return {
       uri: frame.uri,
-      label: t('styleDock.customLabel', { dim: dimMeta.label }),
+      label: referenceLabel,
       sourceKind: 'video_frame',
       sourceTimeSec: frame.timeSec,
       sourceDurationSec: frame.durationSec,
@@ -501,17 +581,19 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     setSavingFrame(true);
     try {
       const captured = await resolveCurrentCapturedFrame();
+      if (!captured) return;
       await saveMediaToPhotoLibrary({
         source: captured.uri,
         mediaKind: 'image',
         token: authToken,
       });
+      if (!isSourceSessionActive()) return;
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
       showToast(t('common.savedToPhotos'), 'success');
     } catch (err) {
-      showToast(classifyMediaSaveError(err, locale).message, 'error');
+      if (isSourceSessionActive()) showToast(classifyMediaSaveError(err, locale).message, 'error');
     } finally {
-      setSavingFrame(false);
+      if (mountedRef.current) setSavingFrame(false);
     }
   };
 
@@ -520,31 +602,38 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     setCapturing(true);
     try {
       const captured = await resolveCurrentCapturedFrame();
+      if (!captured) return;
       void Haptics.selectionAsync().catch(() => undefined);
+      if (character) {
+        acceptCharacterReference(captured);
+        return;
+      }
       setDraftInput(captured);
       setDraftFromVideo(true);
       setPhase('ready');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('retouch.captureFailed'), 'error');
+      if (isSourceSessionActive()) {
+        showToast(err instanceof Error ? err.message : t('retouch.captureFailed'), 'error');
+      }
     } finally {
-      setCapturing(false);
+      if (mountedRef.current) setCapturing(false);
     }
   };
 
   const handleUseOriginalDirect = () => {
-    if (!draftInput) return;
+    if (!style || !draftInput) return;
     pendingTempUrisRef.current.delete(draftInput.uri);
-    props.onApplyDirect(props.dim, draftInput);
+    style.onApplyDirect(style.dim, draftInput);
     cleanupTempVideos();
     props.onClose();
   };
 
   const handleTriggerExtract = async () => {
-    if (!draftInput || submittingExtract) return;
+    if (!style || !draftInput || submittingExtract) return;
     setSubmittingExtract(true);
     try {
       pendingTempUrisRef.current.delete(draftInput.uri);
-      const started = await props.onStartExtract(props.dim, draftInput, {
+      const started = await style.onStartExtract(style.dim, draftInput, {
         onRetrySubmitted: () => {
           if (!mountedRef.current) return;
           cleanupTempVideos();
@@ -561,7 +650,8 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   };
 
   const handleCommitComparison = () => {
-    props.onCommitMode(props.dim, viewMode);
+    if (!style) return;
+    style.onCommitMode(style.dim, viewMode);
     cleanupTempVideos();
     props.onClose();
   };
@@ -577,8 +667,18 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     if (phase === 'scrubber') {
       scrubberRef.current?.pause();
       scrubberRef.current?.releaseFilmstrip();
+      if (scrubberOrigin === 'album') {
+        cleanupAlbumVideo();
+        setScrubberVideo(null);
+      }
     }
     setPhase(backPhase);
+  };
+
+  const handleChangeSource = () => {
+    cleanupAlbumVideo();
+    setScrubberVideo(null);
+    setPhase('source');
   };
 
   const sheetTitle =
@@ -588,13 +688,13 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         ? t('styleRef.templateTitle')
         : phase === 'scrubber'
           ? t('styleRef.captureTitle')
-          : dimMeta.title;
+          : referenceMeta.title;
 
   const extractedPreviewUri =
-    props.existingRecord?.extractedUri || props.existingRecord?.extractedRemoteUrl || '';
+    existingRecord?.extractedUri || existingRecord?.extractedRemoteUrl || '';
   const compareDisplayUri =
     peekingOriginal || viewMode === 'original'
-      ? draftInput?.uri || props.existingRecord?.sourceUri || ''
+      ? draftInput?.uri || existingRecord?.sourceUri || ''
       : extractedPreviewUri || draftInput?.uri || '';
 
   const renderFooter = () => {
@@ -605,7 +705,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             label={t('common.back')}
             variant="secondary"
             disabled={linkImporting}
-            onPress={() => setPhase('source')}
+            onPress={handleChangeSource}
             style={{ flex: 1 }}
           />
           <InkButton
@@ -665,7 +765,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       );
     }
 
-    if (phase === 'ready' || phase === 'error') {
+    if (style && dimMeta && (phase === 'ready' || phase === 'error')) {
       return (
         <View key={`footer-${phase}`} style={styles.footerPhaseRow}>
           <InkButton
@@ -678,12 +778,12 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
           <InkButton
             label={phase === 'error' ? t('styleRef.reExtract') : dimMeta.extractBtnLabel}
             trailingIcon={
-              props.extractAvailable ? <Gem size={14} color={accent.onPrimary} /> : undefined
+              style.extractAvailable ? <Gem size={14} color={accent.onPrimary} /> : undefined
             }
             trailingLabel={
-              props.extractAvailable ? formatStyleExtractCredits(props.creditsCost) : undefined
+              style.extractAvailable ? formatStyleExtractCredits(style.creditsCost) : undefined
             }
-            disabled={!props.extractAvailable || !draftInput}
+            disabled={!style.extractAvailable || !draftInput}
             loading={submittingExtract}
             onPress={() => void handleTriggerExtract()}
             style={{ flex: 1 }}
@@ -692,14 +792,14 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       );
     }
 
-    if (phase === 'compare') {
+    if (style && phase === 'compare') {
       return (
         <View key="footer-compare" style={styles.footerPhaseRow}>
           <InkButton
             label={t('styleRef.reExtract')}
             variant="secondary"
             icon={<RefreshCw size={15} color={COLORS.textPrimary} />}
-            disabled={!props.extractAvailable}
+            disabled={!style.extractAvailable}
             loading={submittingExtract}
             onPress={() => void handleTriggerExtract()}
             style={{ flex: 1 }}
@@ -741,10 +841,11 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       dismissible={!busy}
       onClose={handleRequestClose}
       footer={renderFooter()}
+      overlay={character?.overlay}
     >
       {phase === 'source' ? (
         <View style={styles.sourceBody}>
-          {props.refVideo ? (
+          {style?.refVideo ? (
             <SpringPressable
               accessibilityRole="button"
               accessibilityLabel={t('styleRef.fromCurrentVideo')}
@@ -754,8 +855,8 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             >
               <View style={styles.heroThumb}>
                 <MediaSlotPreview
-                  imageSource={props.refVideo.cover}
-                  videoUri={props.refVideo.uri}
+                  imageSource={style.refVideo.cover}
+                  videoUri={style.refVideo.uri}
                   authToken={authToken}
                   scope={storageScope}
                   emptyKind="video"
@@ -767,11 +868,11 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
                   <Text style={styles.heroTitle}>{t('styleRef.fromCurrentVideo')}</Text>
                 </View>
                 <Text style={styles.heroSub} numberOfLines={1}>
-                  {props.refVideo.fileName}
+                  {style.refVideo.fileName}
                 </Text>
               </View>
               <Text style={styles.heroDuration}>
-                {formatFrameTimeSec(props.refVideo.durationSec)}
+                {formatFrameTimeSec(style.refVideo.durationSec)}
               </Text>
             </SpringPressable>
           ) : null}
@@ -782,7 +883,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
               accessibilityLabel={t('styleRef.albumPhotosVideos')}
               disabled={pickingMedia}
               haptic
-              onPress={() => void handlePickAlbumMedia()}
+              onPress={() => chooseSource(() => void handlePickAlbumMedia())}
               containerStyle={styles.actionTileWrap}
               style={[styles.actionTile, pickingMedia && styles.disabledBtn]}
             >
@@ -800,10 +901,10 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
               accessibilityLabel={t('styleRef.linkVideoA11y')}
               disabled={pickingMedia}
               haptic
-              onPress={() => {
+              onPress={() => chooseSource(() => {
                 setLinkError(null);
                 setPhase('link');
-              }}
+              })}
               containerStyle={styles.actionTileWrap}
               style={[styles.actionTile, pickingMedia && styles.disabledBtn]}
             >
@@ -821,9 +922,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
               accessibilityLabel={t('styleRef.templateVideoA11y')}
               disabled={pickingMedia}
               haptic
-              onPress={() => {
-                setPhase('template');
-              }}
+              onPress={() => chooseSource(() => setPhase('template'))}
               containerStyle={styles.actionTileWrap}
               style={[styles.actionTile, pickingMedia && styles.disabledBtn]}
             >
@@ -836,6 +935,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
               </Text>
             </SpringPressable>
           </View>
+          {character?.sourceActions}
         </View>
       ) : null}
 
@@ -917,7 +1017,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         <VideoFrameScrubber key={scrubberVideo.uri} ref={scrubberRef} video={scrubberVideo} />
       ) : null}
 
-      {(phase === 'ready' || phase === 'error') && draftInput ? (
+      {style && dimMeta && (phase === 'ready' || phase === 'error') && draftInput ? (
         <View style={styles.previewBody}>
           <View style={styles.previewFrame}>
             <AmbientMediaImage
@@ -929,12 +1029,12 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
           {phase === 'error' ? (
             <View style={styles.errorBanner}>
               <Text style={styles.errorText}>
-                {props.existingRecord?.errorMessage || t('styleRef.extractFailedFallback')}
+                {existingRecord?.errorMessage || t('styleRef.extractFailedFallback')}
               </Text>
             </View>
           ) : (
             <Text style={styles.hintText}>
-              {props.extractAvailable
+              {style.extractAvailable
                 ? dimMeta.summaryHint
                 : t('styleRef.extractUnavailableHint')}
             </Text>
@@ -942,7 +1042,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('styleRef.changeAssetA11y')}
-            onPress={() => setPhase('source')}
+            onPress={handleChangeSource}
             style={({ pressed }) => [styles.switchSourceBtn, pressed && styles.pressed]}
           >
             <Text style={styles.switchSourceText}>{t('styleRef.changeAsset')}</Text>
@@ -950,7 +1050,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         </View>
       ) : null}
 
-      {phase === 'compare' ? (
+      {dimMeta && phase === 'compare' ? (
         <View style={styles.previewBody}>
           <SegmentedTrack<'extracted' | 'original'>
             value={viewMode}
@@ -982,7 +1082,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('styleRef.changeAssetA11y')}
-            onPress={() => setPhase('source')}
+            onPress={handleChangeSource}
             style={({ pressed }) => [styles.switchSourceBtn, pressed && styles.pressed]}
           >
             <Text style={styles.switchSourceText}>{t('styleRef.changeAsset')}</Text>
@@ -996,7 +1096,13 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
 export function StyleReferenceSheet(props: StyleReferenceSheetProps) {
   if (!props.visible) return null;
   const { visible: _visible, ...contentProps } = props;
-  return <StyleReferenceSheetContent key={props.dim} {...contentProps} />;
+  return <ReferenceSheetContent key={props.dim} kind="style" {...contentProps} />;
+}
+
+export function CharacterReferenceSheet(props: CharacterReferenceSheetProps) {
+  if (!props.visible) return null;
+  const { visible: _visible, ...contentProps } = props;
+  return <ReferenceSheetContent kind="character" {...contentProps} />;
 }
 
 const styles = StyleSheet.create({
