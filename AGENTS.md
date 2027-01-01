@@ -44,7 +44,7 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
 
 ## Requirements-to-Delivery Autonomy
 
-For a new product request, follow [Validate before building](./docs/feature-validation.md). Name the user outcome and guardrail, run the cheapest check that could disprove the proposal, and record the decision before implementation. Reuse existing evidence for small changes. This step preserves the approval and verification rules below.
+Use the [three product decision rules](./docs/feature-validation.md). Act on clear guidance within scope, test uncertainty cheaply, and ask only when significant costs, irreversible actions or unresolved product tradeoffs need a decision. Existing approval and verification requirements still apply.
 
 Once the user confirms the problem, expected outcome, and boundaries:
 
