@@ -19,6 +19,9 @@
 1. 按[发布能力使用规范][policy]确认主体、应用状态、类别和用途。目前 SDK 投稿面向已转正的移动应用，开放类别含创作工具、社区、硬件配套和游戏。个体工商户不再开放，企业需注册资本至少 50 万元且注册满一年。准备创作者本人制作并主动分享作品的流程截图，排除商品推销、诱导分享、导流水印和搬运内容。
 2. 在对应应用申请「发布内容至抖音」并核实 `aweme.share`。抖音 `30.5.0` 起转发到日常另用 `aweme.forward`。本流程只做投稿。核对 iOS Bundle ID、Android 包名及实际安装包签名与登记信息一致，区分调试签名和发行签名。
 3. 依[开发者使用规范][privacy]披露所用 SDK 和数据用途，用户同意隐私政策后再初始化。按操作申请必要的媒体权限。客户端只接入公开配置，不嵌入服务端密钥。
+4. [开发者使用规范][privacy]第三部分第 4 条将服务限定在中国大陆，要求采取合理技术措施限制区域外的终端和用户。国内发行版也可能在境外使用，接入前需核实实际服务地区的判断依据和限制措施。此处不预设需要新增定位权限。
+
+**AI 成片还需主动声明。** 根据[抖音内容标识使用规范][ai-label]和[标识办法第十条][ai-rules]，创作者发布 AI 生成合成的作品时，应使用抖音提供的声明功能。保留已有内容标识，按[平台指引][ai-notice]在发布页找到自主声明并选择「内容由 AI 生成」。入口位置以当前客户端为准。未验证 SDK 能否预填该项，视频标题或话题不能替代声明。
 
 ## 仓库接入点
 
@@ -107,10 +110,12 @@ func makeVideoPublishRequest(localIdentifier: String) -> DouyinOpenSDKShareReque
 | 场景 | 通过条件 |
 | --- | --- |
 | 主版达标，单条本地成片或已下载的远端成片 | 两端分别确认主版直接展示同一条视频的发布页，未经过裁剪或编辑，用户可取消。只打开首页或进入编辑页均不算直达。 |
+| AI 生成合成的作品 | 两端确认直达后能完成自主声明并取消。若无法添加 AI 标识，该版本的 AI 成片投稿验收不通过，即使满足直达最低版本。 |
 | 未安装、仅极速版、主版低于门槛、能力检查失败 | 不承诺直达，不擅自改用其他客户端或编辑页。说明原因，保留主动保存相册的路径。 |
 | 主版与极速版共装，含旧主版配新版极速版 | 验证实际目标与能力判断一致，只有可确认的合格主版才走直达。 |
 | 多段视频、图片、文件损坏、下载失败、相册拒绝、授权失效 | 不提交无效素材，不扩大权限，用户可修复后重试。 |
 | 取消、草稿、留在抖音、冷启动回跳、重复通知 | 按证据区分结果，不误报已发布，不重复发送。 |
+| 国内版在中国大陆以外使用 | 不调用抖音 SDK 服务，普通保存相册功能仍可用。 |
 | 海外版、Web、原有模板链接分享及登录回跳 | 国内 SDK 未进入海外包，其他功能保持原行为。 |
 
 ## 官方链接索引
@@ -118,6 +123,7 @@ func makeVideoPublishRequest(localIdentifier: String) -> DouyinOpenSDKShareReque
 | 要核对的问题 | 官方来源 |
 | --- | --- |
 | 资质、申请与用户同意 | [创建应用][create]、[上线转正][online]、[发布能力使用规范][policy]、[Open SDK 开发者使用规范][privacy] |
+| AI 作品声明 | [抖音内容标识使用规范][ai-label]、[抖音 AI 内容标识功能公告][ai-notice]、[人工智能生成合成内容标识办法][ai-rules] |
 | Android 参数、依赖、媒体权限与版本 | [发布][android]、[接入][android-access]、[FileProvider][provider]、[下载和更新历史][android-history] |
 | iOS 参数、相册、回跳及 SDK 包 | [发布][ios]、[接入与官方包下载][ios-access]、[更新历史][ios-history] |
 | 官方示例与相邻场景 | [字节跳动双端示例][demo]、[H5 投稿][h5] |
@@ -128,6 +134,9 @@ func makeVideoPublishRequest(localIdentifier: String) -> DouyinOpenSDKShareReque
 [online]: https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/app-mgmt/pub-app
 [policy]: https://developer.open-douyin.com/docs/resource/zh-CN/dop/operation-standard/platform-capabilities/useclue
 [privacy]: https://developer.open-douyin.com/docs/resource/zh-CN/dop/operation-standard/platform-capabilities/douyin-open-sdk-developer-standard
+[ai-label]: https://trust.douyin.com/article/7151778480801102
+[ai-notice]: https://trust.douyin.com/article/69831756697378034
+[ai-rules]: https://www.cac.gov.cn/2025-03/14/c_1743654684782215.htm
 [android]: https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/sdk/mobile-app/share/android
 [android-access]: https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/sdk/mobile-app/access/android
 [provider]: https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/sdk/mobile-app/share/fileprovider
