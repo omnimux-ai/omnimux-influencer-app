@@ -72,6 +72,7 @@ import {
   evaluateWalletResume,
   type PendingPaywallSubmission,
 } from '@/domain/influencer/wallet-recovery';
+import { captureProductEvent } from '@/services/analytics/product-analytics';
 import { gatewayApi } from '@/services/api/gateway-client';
 import { clearAppQueryCache } from '@/services/api/query-client';
 import { StarmiroAppleAuth } from '../../modules/starmiro-apple-auth';
@@ -2180,6 +2181,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       useToastStore
         .getState()
         .show(tActive('store.auth.iapPurchaseSuccess', { title: product.title }), 'success');
+      captureProductEvent('purchase_completed', {
+        product_type: product.product_type,
+        sku_code: product.sku_code,
+      });
       if (shouldResume && resumeFn) {
         await resumeFn();
       }
@@ -2348,6 +2353,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   openPaywall(requiredCredits, onResume) {
     const baseline = get().rawQuota;
+    captureProductEvent('paywall_viewed', { required_credits: requiredCredits });
     set({
       paywallOpen: true,
       paywallAwaiting: false,

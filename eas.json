@@ -69,6 +69,7 @@
         "EXPO_PUBLIC_ASSOCIATED_DOMAINS": "applinks:starmiro.omnimux.ai",
         "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "572035628965-1ibfejauohc266bm60gmk5vtla0rr4uj.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME": "com.googleusercontent.apps.572035628965-1ibfejauohc266bm60gmk5vtla0rr4uj",
+        "EXPO_PUBLIC_POSTHOG_HOST": "https://eu.i.posthog.com",
         "EXPO_PUBLIC_DATA_MODE": "live"
       }
     },
@@ -88,6 +89,7 @@
         "EXPO_PUBLIC_ASSOCIATED_DOMAINS": "applinks:starmiro.omnimux.ai",
         "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "572035628965-1ibfejauohc266bm60gmk5vtla0rr4uj.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME": "com.googleusercontent.apps.572035628965-1ibfejauohc266bm60gmk5vtla0rr4uj",
+        "EXPO_PUBLIC_POSTHOG_HOST": "https://eu.i.posthog.com",
         "EXPO_PUBLIC_DATA_MODE": "live"
       }
     },
