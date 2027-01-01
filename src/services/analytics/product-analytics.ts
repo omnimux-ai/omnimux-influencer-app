@@ -21,8 +21,13 @@ export interface ProductAnalyticsClient {
   screen(name: string, properties?: Record<string, unknown>): void;
   identify(distinctId: string, properties?: Record<string, unknown>): void;
   reset(): void;
-  /** Distinct ID currently persisted by the SDK (restored across launches). */
+  /**
+   * Distinct ID currently persisted by the SDK (restored across launches).
+   * Returns an empty string until the SDK finishes loading its persisted state.
+   */
   getDistinctId?(): string;
+  /** Resolves once the SDK has loaded its persisted state. */
+  ready?(): Promise<void>;
 }
 
 export interface ProductAnalyticsServiceOptions {
@@ -70,8 +75,19 @@ export function createProductAnalyticsService(options: ProductAnalyticsServiceOp
     }
   };
 
+  const waitForClientReady = async (target: ProductAnalyticsClient): Promise<void> => {
+    try {
+      await target.ready?.();
+    } catch {
+      // A missing or rejected ready() falls back to whatever the SDK has in memory.
+    }
+  };
+
   const applySession = (): void => {
     if (!client || !latestSnapshot || latestSnapshot.dataMode !== 'live') return;
+    // Before the auth store hydrates we cannot tell a signed-out launch from a
+    // pending stored session, so wait for the first initialized snapshot.
+    if (!latestSnapshot.initialized) return;
     const nextDistinctId = resolveProductAnalyticsDistinctId(latestSnapshot);
     const transition = diffProductAnalyticsSession(currentDistinctId, nextDistinctId);
     currentDistinctId = nextDistinctId;
@@ -111,6 +127,9 @@ export function createProductAnalyticsService(options: ProductAnalyticsServiceOp
           return;
         }
         const loaded = await options.loadClient({ token, host: options.getHost() });
+        // The React Native SDK loads its persisted distinct ID asynchronously,
+        // so wait for ready() before hydrating the tracked account.
+        await waitForClientReady(loaded);
         client = loaded;
         // Hydrate from the SDK's persisted distinct ID so a cold start of an
         // already signed-in account does not re-emit identify/signed_in.

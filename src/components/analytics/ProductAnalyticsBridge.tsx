@@ -26,7 +26,8 @@ export function ProductAnalyticsBridge() {
   }, []);
 
   useEffect(() => {
-    if (!initialized) return;
+    // Sync even before auth hydration so mock-mode previews are recognized
+    // from the first render and never queue analytics work.
     syncProductAnalyticsSession({
       dataMode,
       initialized,

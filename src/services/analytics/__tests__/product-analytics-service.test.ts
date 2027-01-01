@@ -10,7 +10,14 @@ type RecordedCall =
 
 function createFakeClient(initialDistinctId = 'anon-9f1c-uuid') {
   const calls: RecordedCall[] = [];
-  let distinctId = initialDistinctId;
+  // Mirrors posthog-react-native: the SDK reads its persisted distinct ID
+  // asynchronously, so getDistinctId() returns an empty string until ready().
+  let persistedDistinctId = initialDistinctId;
+  let distinctId = '';
+  let resolveReady: () => void = () => {};
+  const readyPromise = new Promise<void>((resolve) => {
+    resolveReady = resolve;
+  });
   const client: ProductAnalyticsClient = {
     capture(event, properties) {
       calls.push({ type: 'capture', name: event, properties });
@@ -29,8 +36,20 @@ function createFakeClient(initialDistinctId = 'anon-9f1c-uuid') {
     getDistinctId() {
       return distinctId;
     },
+    ready() {
+      distinctId = persistedDistinctId;
+      resolveReady();
+      return readyPromise;
+    },
   };
-  return { client, calls, setPersistedDistinctId: (id: string) => { distinctId = id; } };
+  return {
+    client,
+    calls,
+    setPersistedDistinctId: (id: string) => {
+      persistedDistinctId = id;
+      distinctId = id;
+    },
+  };
 }
 
 const LIVE_SIGNED_IN: ProductAnalyticsSessionSnapshot = {
@@ -59,9 +78,27 @@ describe('product analytics service session hydration', () => {
   it('does not re-identify or emit signed_in when the SDK already persisted the account', async () => {
     const fake = createFakeClient('user_42');
     const service = createService(async () => fake.client);
+    expect(fake.client.getDistinctId?.()).toBe('');
 
     service.syncSession(LIVE_SIGNED_IN);
     await service.init();
+
+    expect(fake.calls).toEqual([]);
+  });
+
+  it('waits for auth hydration before deciding a persisted account signed out', async () => {
+    const fake = createFakeClient('user_42');
+    const service = createService(async () => fake.client);
+
+    service.syncSession({
+      dataMode: 'live',
+      initialized: false,
+      isGuest: true,
+      token: null,
+      accountKey: null,
+    });
+    await service.init();
+    service.syncSession(LIVE_SIGNED_IN);
 
     expect(fake.calls).toEqual([]);
   });
@@ -233,6 +270,23 @@ describe('product analytics service event and screen gating', () => {
     expect(fake.calls).toEqual([
       { type: 'capture', name: 'paywall_viewed', properties: { required_credits: 10 } },
     ]);
+  });
+
+  it('drops screens queued before init when the first snapshot is mock mode', async () => {
+    const fake = createFakeClient();
+    const service = createService(async () => fake.client);
+
+    service.syncSession({
+      dataMode: 'mock',
+      initialized: false,
+      isGuest: true,
+      token: null,
+      accountKey: null,
+    });
+    service.trackScreen('/');
+    await service.init();
+
+    expect(fake.calls).toEqual([]);
   });
 
   it('deduplicates consecutive screen views and normalizes paths', async () => {
