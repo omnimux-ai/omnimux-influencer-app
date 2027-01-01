@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { getPostHogHost, getPostHogProjectToken } from '../../../config/env';
 import {
   diffProductAnalyticsSession,
+  normalizeProductAnalyticsDistinctId,
   normalizeProductAnalyticsScreenName,
   PRODUCT_ANALYTICS_EVENTS,
   resolveProductAnalyticsDistinctId,
@@ -43,6 +44,14 @@ describe('product analytics identity resolution', () => {
     expect(resolveProductAnalyticsDistinctId(snapshot({ accountKey: 'user@example.com' }))).toBeNull();
     expect(resolveProductAnalyticsDistinctId(snapshot({ accountKey: 'user_13800138000@' }))).toBeNull();
     expect(resolveProductAnalyticsDistinctId(snapshot({ accountKey: `user_${'a'.repeat(65)}` }))).toBeNull();
+  });
+
+  it('normalizes raw distinct ids and rejects SDK anonymous ids', () => {
+    expect(normalizeProductAnalyticsDistinctId(' user_h_1a2b3c4d_42 ')).toBe('user_h_1a2b3c4d_42');
+    expect(normalizeProductAnalyticsDistinctId('user_u_0123456789abcdef')).toBe('user_u_0123456789abcdef');
+    expect(normalizeProductAnalyticsDistinctId('9f1c1f0e-2f7a-4f7b-8f6e-2b0e0c8b7a11')).toBeNull();
+    expect(normalizeProductAnalyticsDistinctId(null)).toBeNull();
+    expect(normalizeProductAnalyticsDistinctId('')).toBeNull();
   });
 });
 

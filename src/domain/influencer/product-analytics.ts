@@ -76,6 +76,18 @@ export interface ProductAnalyticsSessionSnapshot {
 const ANALYTICS_DISTINCT_ID_RE = /^user_[A-Za-z0-9_-]{1,64}$/;
 
 /**
+ * Accepts only the internal account scope key. Anything else — including the
+ * PostHog SDK's random anonymous UUID — normalizes to null so callers never
+ * mistake an anonymous distinct ID for a signed-in account.
+ */
+export function normalizeProductAnalyticsDistinctId(
+  value: string | null | undefined,
+): string | null {
+  const key = typeof value === 'string' ? value.trim() : '';
+  return ANALYTICS_DISTINCT_ID_RE.test(key) ? key : null;
+}
+
+/**
  * Resolves the internal account scope key (never an email, phone, or name) as
  * the PostHog distinct ID. Guests, mock sessions, and malformed keys stay
  * anonymous.
@@ -85,8 +97,7 @@ export function resolveProductAnalyticsDistinctId(
 ): string | null {
   if (!snapshot.initialized || snapshot.dataMode !== 'live' || snapshot.isGuest) return null;
   if (!snapshot.token || !snapshot.token.trim()) return null;
-  const key = snapshot.accountKey?.trim() ?? '';
-  return ANALYTICS_DISTINCT_ID_RE.test(key) ? key : null;
+  return normalizeProductAnalyticsDistinctId(snapshot.accountKey);
 }
 
 export interface ProductAnalyticsSessionTransition {

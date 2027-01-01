@@ -12,6 +12,7 @@ This application depends on third-party open-source packages declared in `packag
 - Lucide Icons (`lucide-react-native`, ISC License) — https://github.com/lucide-icons/lucide
 - Zustand (`zustand`, MIT License) — https://github.com/pmndrs/zustand
 - TanStack Query (`@tanstack/react-query`, MIT License) — https://github.com/TanStack/query
+- PostHog React Native (`posthog-react-native`, MIT License) — https://github.com/PostHog/posthog-js/tree/main/packages/react-native (bundled in the global `Starmiro` edition only; stubbed out of `cn` builds via `scripts/metro/edition-absent.cjs`)
 
 ### Proprietary Vendor SDKs (Conditionally Linked)
 
