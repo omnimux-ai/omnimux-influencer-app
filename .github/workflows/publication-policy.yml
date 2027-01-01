@@ -1,9 +1,9 @@
 name: Publication policy
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened, edited]
+  workflow_run:
+    workflows: [CI]
+    types: [in_progress]
   workflow_dispatch:
     inputs:
       pull_request:
@@ -17,13 +17,15 @@ permissions:
   checks: write
 
 concurrency:
-  group: publication-policy-${{ github.event.pull_request.number || inputs.pull_request }}
+  group: publication-policy-${{ github.event.workflow_run.head_sha || inputs.pull_request }}
   cancel-in-progress: false
 
 jobs:
   evaluate:
     name: Evaluate publication rules
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -42,12 +44,21 @@ jobs:
         id: target
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
+          PR_NUMBER: ${{ inputs.pull_request }}
+          CI_HEAD: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            [[ "$CI_HEAD" =~ ^[0-9a-f]{40}$ ]]
+            # Fork runs may have no pull_requests array. Resolve the PR from GitHub, never an artifact.
+            PR_NUMBER="$(gh api "repos/$GITHUB_REPOSITORY/commits/$CI_HEAD/pulls" |
+              jq -er --arg sha "$CI_HEAD" '[.[] | select(.state == "open" and .base.ref == "main" and .head.sha == $sha)] |
+                if length == 1 then .[0].number else error("Expected one matching open pull request") end')"
+          fi
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
           target="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq 'select(.state == "open" and .base.ref == "main") | .head.sha')"
           [[ "$target" =~ ^[0-9a-f]{40}$ ]]
+          [[ -z "$CI_HEAD" || "$target" == "$CI_HEAD" ]]
           id="$(gh api "repos/$GITHUB_REPOSITORY/check-runs" -f name='Publication policy' -f head_sha="$target" -f status=in_progress --jq .id)"
           echo "id=$id" >> "$GITHUB_OUTPUT"
           echo "head=$target" >> "$GITHUB_OUTPUT"
