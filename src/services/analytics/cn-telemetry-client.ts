@@ -73,6 +73,15 @@ export function createCnTelemetryClient(options: CnTelemetryClientOptions) {
     }
   };
 
+  const scheduleFlush = () => {
+    if (!timer && buffer.length > 0) {
+      timer = setTimeout(() => {
+        timer = null;
+        void flush();
+      }, flushIntervalMs);
+    }
+  };
+
   const enqueue = (
     eventName: ProductAnalyticsEventName,
     properties?: ProductAnalyticsProperties | null,
@@ -98,12 +107,7 @@ export function createCnTelemetryClient(options: CnTelemetryClientOptions) {
       void flush();
       return;
     }
-    if (!timer) {
-      timer = setTimeout(() => {
-        timer = null;
-        void flush();
-      }, flushIntervalMs);
-    }
+    scheduleFlush();
   };
 
   const flushWithAuth = async (tokenOverride: string | null, items: QueuedTelemetryItem[]) => {
@@ -201,6 +205,9 @@ export function createCnTelemetryClient(options: CnTelemetryClientOptions) {
         void flush();
       } else {
         flushAgain = false;
+        if (buffer.length > 0) {
+          scheduleFlush();
+        }
       }
     }
   };

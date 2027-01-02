@@ -407,6 +407,38 @@ describe('cn telemetry client batching and anonymous isolation', () => {
     expect(client.getPendingCount()).toBe(0);
   });
 
+  it('re-arms flush timer after a failed immediate flush so retained events retry once without later activity', async () => {
+    let attempts = 0;
+    const client = createCnTelemetryClient({
+      sessionId: 'ses_retry_timer_01',
+      getInstallId: async () => 'inst_1234567890abcdef',
+      getMetadata: () => ({
+        platform: 'ios',
+        appVersion: '1.0.0',
+        appBuild: '63',
+        osVersion: '18.2',
+        deviceModel: 'iPhone 15',
+        locale: 'zh-CN',
+      }),
+      sendBatch: async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error('transient network error');
+        }
+      },
+      nowMs: () => 1_700_000_000_000,
+      flushIntervalMs: 15,
+    });
+
+    await client.ready();
+    client.updateAuthContext('live-token', 'user_42');
+    client.capture('purchase_completed', { product_type: 'addon_pack', sku_code: 'pack_90' });
+
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(attempts).toBe(2);
+    expect(client.getPendingCount()).toBe(0);
+  });
+
   it('attaches auth_method once on cn signed_in transition and keeps global clean', async () => {
     const cnFake = createFakeClient();
     const cnService = createProductAnalyticsService({
