@@ -657,7 +657,7 @@ components:
 - **视口范围**：iOS `375–430pt` 竖屏主视口（iPhone SE / 标准 / Pro Max）；Android 自适应全宽；Web/H5 在桌面宽屏下居中限宽 `maxWidth: 430`，所有交互仅靠点击完成，不依赖 hover。
 - **触控热区**：所有可点击控件最小热区 `TOUCH_TARGET_MIN = 44pt`（Android `48dp` / Web `44px`），相邻触控目标间距 `>= 8pt`，严禁热区重叠。
 - **安全区与键盘避让**：顶栏、底栏与 BottomSheet 必须消费 `useSafeAreaInsets()` 避让灵动岛/刘海与底部 Home 指示条；含 `<TextInput>` 的弹窗必须使用 `KeyboardAvoidingView` 保证输入框与提交钮不被软键盘遮挡。
-- **手势防冲突**：避免在 iOS 左边缘返回手势热区内放置强拦截横向滑动；拖拽/滑块功能须具备点击替代入口；在横向分类条、`ReferenceTemplateCarousel` 或造型横轨上起手的竖向滑动必须仍能顺畅滚动外层页面。
+- **手势防冲突**：避免在 iOS 左边缘返回手势热区内放置强拦截横向滑动；拖拽/滑块功能须具备点击替代入口；在横向分类条或造型横轨上起手的竖向滑动必须仍能顺畅滚动外层页面。
 - **Web/H5 原生手感 CSS 基线**：hover 态限定在 `@media (hover: hover) and (pointer: fine)` 防止触屏点击后粘滞；使用 `100dvh` 而非 `100vh`；交互按钮启用 `touch-action: manipulation` 与 `user-select: none`（正文保持可选）；弹层/抽屉滚动容器启用 `overscroll-behavior: contain`；**禁止**设置 `user-scalable=no` 或 `maximum-scale=1` 锁死缩放。
 
 ---
@@ -682,7 +682,7 @@ components:
 | :--- | :--- | :--- |
 | **`DESIGN.md` v4.1 规范** | 已升级（从 v4.0 增量吸收导航语义、动效频次门控、手势两阶段、表单防错与极端数据验收） | 持续随设计演化同步 |
 | **Token 基建与动态 4 色主题** | 已落地：`theme-accent.ts`、`theme-storage.ts`、`theme-store.ts`、`use-theme-accent.ts` 与扩展 `tokens.ts`（含 `TYPOGRAPHY`、`MOTION_SPRINGS`、`MATERIALS`、`SQUIRCLE`），全端页面与组件均接入 `useThemeAccent()` | 持续维护 |
-| **光学玻璃与物理弹簧原语** | 已落地：`GlassSurface`（`expo-glass-effect` + `expo-blur` + 降级）、`SpringPressable`、`useAccessibilityPrefs`、核心原语（`InkButton`、`OverlayHeader`、`BottomSheetModal`、`SegmentedTrack`、`ToastHost`），并覆盖 `RetouchComposer`、`ReferenceTemplateCarousel` 与全屏预览浮条（淡出动画祖先传 `allowLiquidGlass={false}`） | 持续维护 |
+| **光学玻璃与物理弹簧原语** | 已落地：`GlassSurface`（`expo-glass-effect` + `expo-blur` + 降级）、`SpringPressable`、`useAccessibilityPrefs`、核心原语（`InkButton`、`OverlayHeader`、`BottomSheetModal`、`SegmentedTrack`、`ToastHost`），并覆盖 `RetouchComposer` 与全屏预览浮条（淡出动画祖先传 `allowLiquidGlass={false}`） | 持续维护 |
 | **P0 / P1 / P2 全端页面与组件迁移** | 已落地：P0（`app/index.tsx`、`app/remake.tsx`、`RemakeStyleDock`、`RemakeGenerateSheet`、`app/me.tsx`）与 P1/P2（`works`、`recharge`、`about`、`identities`、`identity-studio` 含单视图/三视图/六视图、`upscale-video`、`upscale-image` 及全部弹层/预览/辅助组件）已完成连续曲率、边框减法、裸色与裸圆角收敛 | 持续维护 |
 | **基于封面图自动采色** | 未实现 | 二期视动态主题色板真实体验反馈决定是否引入（须避免肤色冲撞） |
 | **浅色模式（Light Mode）** | 未实现 | 当前严格保持 Darkroom-First（`userInterfaceStyle: 'dark'`），保护晚间开播与人像色准 |

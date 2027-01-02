@@ -1397,7 +1397,6 @@ describe('design-system invariant helper self-tests', () => {
       { file: 'app/search.tsx', styleName: 'recentChipPill', heightRe: /height:\s*32/ },
       { file: 'app/upscale-image.tsx', styleName: 'compactChipPill', heightRe: /height:\s*32/ },
       { file: 'app/upscale-video.tsx', styleName: 'compactChipPill', heightRe: /height:\s*32/ },
-      { file: 'app/remake.tsx', styleName: 'headChipPill', heightRe: /height:\s*32/ },
       { file: 'src/components/identity/styling/styles.ts', styleName: 'subChipPill', heightRe: /height:\s*32/ },
       { file: 'src/components/character-design/styles.ts', styleName: 'subcatChipPill', heightRe: /height:\s*32/ },
     ];

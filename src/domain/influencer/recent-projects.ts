@@ -2,14 +2,14 @@ import type { DataMode } from '@/config/env';
 import type { AppLocale } from './app-edition';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
 
-export type ReferencePickerPrimaryTab = 'album' | 'templates' | 'link';
+export type ReferencePickerPrimaryTab = 'templates' | 'album' | 'link';
 
 export const REFERENCE_PICKER_PRIMARY_TABS: readonly {
   id: ReferencePickerPrimaryTab;
   label: string;
 }[] = [
+  { id: 'templates', label: '模板' },
   { id: 'album', label: '相册' },
-  { id: 'templates', label: '模板推荐' },
   { id: 'link', label: '链接导入' },
 ];
 

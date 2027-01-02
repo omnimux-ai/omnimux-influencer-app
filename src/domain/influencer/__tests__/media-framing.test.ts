@@ -611,7 +611,6 @@ describe('no-letterbox preview contract across App and H5', () => {
       'src/components/ui/TaskVideoPlayer.tsx',
       'src/components/ui/TemplateVideoPreviewModal.tsx',
       'src/components/ui/VideoCardPreview.tsx',
-      'src/components/ui/ReferenceTemplateCarousel.tsx',
     ];
     for (const relPath of videoFiles) {
       const src = await readRepoText(relPath);
@@ -760,12 +759,11 @@ describe('AmbientMediaImage remote loading placeholder contracts', () => {
     expect(worksSrc).toMatch(/opacity=\{0\.35\}\s+loadingPlaceholder="none"/);
   });
 
-  it('guards video viewer 10Hz isolation, scrubber duration upgrade, carousel pause, and opaque headers', async () => {
-    const [viewerSrc, playerSrc, scrubberSrc, carouselSrc, overlayHeaderSrc] = await Promise.all([
+  it('guards video viewer 10Hz isolation, scrubber duration upgrade, and opaque headers', async () => {
+    const [viewerSrc, playerSrc, scrubberSrc, overlayHeaderSrc] = await Promise.all([
       readRepoText('src/components/ui/FullscreenVideoViewer.tsx'),
       readRepoText('src/components/ui/TaskVideoPlayer.tsx'),
       readRepoText('src/components/ui/VideoFrameScrubber.tsx'),
-      readRepoText('src/components/ui/ReferenceTemplateCarousel.tsx'),
       readRepoText('src/components/ui/OverlayHeader.tsx'),
     ]);
 
@@ -777,10 +775,6 @@ describe('AmbientMediaImage remote loading placeholder contracts', () => {
     expect(scrubberSrc).toContain('releaseFilmstripFrames(frames)');
     expect(scrubberSrc).toContain('bufferOptions');
     expect(scrubberSrc).toContain('translateX');
-
-    expect(carouselSrc).toContain('const hasVideoPreview = Boolean(remoteVideoUrl);');
-    expect(carouselSrc).not.toContain('setInterval(');
-    expect(carouselSrc).toContain('bufferOptions');
 
     expect(overlayHeaderSrc).toContain('OverlayHeaderCreditsPill');
     expect(overlayHeaderSrc).not.toContain('GlassSurface');

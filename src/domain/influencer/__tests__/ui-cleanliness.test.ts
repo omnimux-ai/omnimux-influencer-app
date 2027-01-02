@@ -67,10 +67,6 @@ describe('ui cleanliness contract', () => {
     const worksSrc = await readRepoText('app/works.tsx');
     expect(worksSrc).not.toContain('durPill');
 
-    const carouselSrc = await readRepoText('src/components/ui/ReferenceTemplateCarousel.tsx');
-    expect(carouselSrc).not.toContain('durationPill');
-    expect(carouselSrc).not.toContain('counterPill');
-
     const workPreviewSrc = await readRepoText('src/components/ui/WorkPreviewModal.tsx');
     expect(workPreviewSrc).not.toContain('paramTagsRow');
 

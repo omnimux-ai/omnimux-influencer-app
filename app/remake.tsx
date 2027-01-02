@@ -46,11 +46,9 @@ import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
-import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
 import { SegmentedTrack, type SegmentedOption } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
-import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import { SHOT_SLOT_ORDER } from '@/domain/influencer/identity-design';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import { normalizeBillableVideoDurationSec } from '@/domain/influencer/pricing';
@@ -123,7 +121,6 @@ import {
   STYLE_DIMS,
   STYLE_PRESETS,
   VIDEO_REF_TEMPLATES,
-  type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
 import {
   getInitialPublicStyleBrowseSeed,
@@ -136,7 +133,7 @@ import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/toke
 import { useLocale, useT } from '@/i18n';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
-type UpperGridSlotId = 'identity' | 'video' | StyleDimensionId | 'custom';
+type UpperGridSlotId = 'video' | 'identity' | StyleDimensionId | 'custom';
 
 const PICKER_LIST_SEP = () => <View style={styles.pickerSeparator} />;
 
@@ -208,10 +205,6 @@ export default function RemakeModalScreen() {
   const remakeCustomPrompt = useWorkbenchStore((s) => s.remakeCustomPrompt);
   const remakeCustomImages = useWorkbenchStore((s) => s.remakeCustomImages);
   const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
-  const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
-  const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
-  const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
-  const exploreError = useWorkbenchStore((s) => s.exploreError);
 
   const remakeScrollTarget = useWorkbenchStore((s) => s.remakeScrollTarget);
   const remakeAutoOpenPicker = useWorkbenchStore((s) => s.remakeAutoOpenPicker);
@@ -231,12 +224,12 @@ export default function RemakeModalScreen() {
   const [highlightRefCard, setHighlightRefCard] = useState(false);
   const [recentPickerOpen, setRecentPickerOpen] = useState(false);
   const [recentPickerInitialPrimaryTab, setRecentPickerInitialPrimaryTab] =
-    useState<ReferencePickerPrimaryTab>('album');
+    useState<ReferencePickerPrimaryTab>('templates');
   const [pickerOpen, setPickerOpen] = useState(false);
   const autoOpenPicker = shouldAutoOpenRecentProjectPicker({ focused, remakeAutoOpenPicker });
   const isRecentPickerVisible = recentPickerOpen || autoOpenPicker;
   const resolvedRecentPickerPrimaryTab: ReferencePickerPrimaryTab = autoOpenPicker
-    ? 'album'
+    ? 'templates'
     : recentPickerInitialPrimaryTab;
   const [pickingAlbumIdentity, setPickingAlbumIdentity] = useState(false);
   const [albumImportDrafts, setAlbumImportDrafts] = useState<AlbumPhotoCandidate[]>([]);
@@ -524,28 +517,6 @@ export default function RemakeModalScreen() {
     return () => clearTimeout(timer);
   }, [focused, remakeScrollTarget, openStyleDrawer]);
 
-  useEffect(() => {
-    if (
-      shouldAutoLoadExplore({
-        focused,
-        dataMode,
-        exploreLoaded,
-        loadingExplore,
-        exploreError,
-        templateCount: liveExploreTemplates.length,
-      })
-    ) {
-      void useWorkbenchStore.getState().loadLiveExplore();
-    }
-  }, [
-    focused,
-    dataMode,
-    exploreLoaded,
-    loadingExplore,
-    exploreError,
-    liveExploreTemplates.length,
-  ]);
-
   const effectiveQualityTier = useMemo(
     () => resolveSelectedRemakeQualityTier(selectedQualityTier, dataMode, gatewayCapabilities),
     [selectedQualityTier, dataMode, gatewayCapabilities],
@@ -616,8 +587,6 @@ export default function RemakeModalScreen() {
     styleCustomImages,
     styleOverrides,
   ]);
-  const templateItems = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
-
   const activeDimLabel = getStyleDimLabel(activeStyleDim, locale);
   const selectedPresetId = styleOverrides[activeStyleDim];
   const activeCustomImage = styleCustomImages[activeStyleDim] ?? null;
@@ -677,8 +646,8 @@ export default function RemakeModalScreen() {
 
   const upperGridRows = useMemo(() => {
     const items: UpperGridSlotId[] = [
-      'identity',
       'video',
+      'identity',
       ...activeStyleDims,
       ...(hasCustomDraft ? (['custom'] as const) : []),
     ];
@@ -963,16 +932,6 @@ export default function RemakeModalScreen() {
     triggerRefHighlight();
   }, [remakeSearchPickSeq, triggerRefHighlight]);
 
-  const handleApplyTemplate = (tpl: HeroTemplateItem) => {
-    const video = buildTemplateRefVideo(tpl, dataMode);
-    triggerRefHighlight();
-    if (!video) {
-      showToast(t('remake.livePickVideoHint'), 'info');
-      return;
-    }
-    useWorkbenchStore.getState().setRefVideo(video);
-  };
-
   const handleOpenAddReference = () => {
     setManagingHistory(false);
     setStyleSheetMode('add');
@@ -984,7 +943,7 @@ export default function RemakeModalScreen() {
     setStyleSheetOpen(true);
   };
 
-  const openRecentProjectPicker = (tab: ReferencePickerPrimaryTab = 'album') => {
+  const openRecentProjectPicker = (tab: ReferencePickerPrimaryTab = 'templates') => {
     setRecentPickerInitialPrimaryTab(tab);
     setRecentPickerOpen(true);
   };
@@ -1226,7 +1185,7 @@ export default function RemakeModalScreen() {
     if (item.kind === 'video') {
       setArchivedSheetVisible(false);
       setArchivedSheetTarget(null);
-      openRecentProjectPicker('album');
+      openRecentProjectPicker('templates');
       return;
     }
     const res = await pickValidatedAlbumImages({ limit: 1 });
@@ -1509,7 +1468,7 @@ export default function RemakeModalScreen() {
                 });
                 return;
               }
-              openRecentProjectPicker('album');
+              openRecentProjectPicker('templates');
             }}
             style={[styles.slotPreviewFill, isRefVideoArchived && styles.archivedPreview]}
           >
@@ -1538,7 +1497,7 @@ export default function RemakeModalScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('remake.selectRefVideoA11y')}
-          onPress={() => openRecentProjectPicker('album')}
+          onPress={() => openRecentProjectPicker('templates')}
           style={({ pressed }) => [
             styles.mediaSlotEmpty,
             highlightRefCard && { borderColor: accent.border },
@@ -1726,18 +1685,6 @@ export default function RemakeModalScreen() {
     return renderStyleSlot(slotId);
   };
 
-  const carouselActive =
-    focused &&
-    !isRecentPickerVisible &&
-    !pickerOpen &&
-    !albumImportOpen &&
-    !styleSheetOpen &&
-    !customSheetOpen &&
-    !generateSheetOpen &&
-    !detailStyleDim &&
-    !dockActionTarget &&
-    !(styleDrawerOpen && styleDrawerDetent === 'tall');
-
   return (
     <KeyboardAvoidingView
       style={styles.root}
@@ -1787,41 +1734,6 @@ export default function RemakeModalScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {dataMode === 'live' && templateItems.length === 0 ? (
-          <View style={styles.carouselPlaceholderWrap}>
-            <View style={styles.carouselPlaceholderCard}>
-              {loadingExplore || (!exploreLoaded && !exploreError) ? (
-                <>
-                  <ActivityIndicator color={COLORS.textSecondary} />
-                  <Text style={styles.carouselPlaceholderText}>{t('remake.loadingTemplates')}</Text>
-                </>
-              ) : (
-                <>
-                  <Text style={styles.carouselPlaceholderText}>
-                    {exploreError ? t('remake.templatesFailed') : t('remake.templatesEmpty')}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('remake.retryTemplatesA11y')}
-                    onPress={() => void useWorkbenchStore.getState().loadLiveExplore()}
-                    style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
-                  >
-                    <View style={styles.headChipPill}>
-                      <Text style={styles.headChipText}>{t('common.retry')}</Text>
-                    </View>
-                  </Pressable>
-                </>
-              )}
-            </View>
-          </View>
-        ) : (
-          <ReferenceTemplateCarousel
-            items={templateItems}
-            active={carouselActive}
-            onApply={handleApplyTemplate}
-          />
-        )}
-
         {/* Unified 2-Column Upper Preview Grid */}
         <View
           onLayout={(e) => {
@@ -2442,26 +2354,6 @@ const styles = StyleSheet.create({
     gap: SPACING.xl,
     paddingBottom: 24,
   },
-  carouselPlaceholderWrap: {
-    alignItems: 'center',
-    marginBottom: 2,
-  },
-  carouselPlaceholderCard: {
-    ...SQUIRCLE,
-    width: 248,
-    height: 314,
-    borderRadius: RADII.media,
-    backgroundColor: COLORS.surfaceCard,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-  },
-  carouselPlaceholderText: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-  },
   slotsSection: {
     gap: SPACING.md,
   },
@@ -2621,25 +2513,6 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   emptySlotBtnText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
-  },
-  headChipBtn: {
-    minHeight: TOUCH_TARGET_MIN,
-    minWidth: TOUCH_TARGET_MIN,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headChipPill: {
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceControl,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headChipText: {
     fontSize: 13,
     fontWeight: '500',
     color: COLORS.textPrimary,
