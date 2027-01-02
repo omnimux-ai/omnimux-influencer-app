@@ -16,7 +16,7 @@ A single repository builds both the China mainland edition (`星镜拍`) and the
 | --- | --- | --- |
 | Bundle ID / Package | `app.xingjingpai` | `com.starmiro.app` (overridable via `EXPO_PUBLIC_IOS_BUNDLE_ID`) |
 | Deep-link scheme | `xingjingpai` | `starmiro` |
-| iOS buildNumber | `CN_IOS_BUILD_NUMBER = '60'` | `GLOBAL_IOS_BUILD_NUMBER = '11'` |
+| iOS buildNumber | `CN_IOS_BUILD_NUMBER = '62'` | `GLOBAL_IOS_BUILD_NUMBER = '12'` |
 | Default locale / Supported | `zh-CN` / `['zh-CN']` | `en` / `['en', 'zh-CN']` (`Me -> Language`) |
 | Currency & StoreKit SKUs | `CNY` (`app.xingjingpai.*`) | `USD` (`com.starmiro.app.*`, `GLOBAL_APP_BILLING_CATALOG`) |
 | Authentication | `+86` SMS + WeChat + Apple | Apple Sign-In + Google Sign-In (PKCE) + Email 6-digit OTP |
