@@ -10,6 +10,17 @@ export interface AdminSelfUserShape {
   role?: number;
   permissions?: {
     influencer_admin_write?: boolean;
+    admin_permissions?: {
+      admin_console?: {
+        full_access?: boolean;
+        [key: string]: unknown;
+      };
+      influencer_preset?: {
+        publish?: boolean;
+        [key: string]: unknown;
+      };
+      [key: string]: unknown;
+    };
     [key: string]: unknown;
   };
 }
@@ -143,6 +154,10 @@ export type AdminPublishErrorOutcome =
   | { kind: 'rejected'; message: string }
   | { kind: 'error'; message: string };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
 export function isAdminUserRole(role: unknown): boolean {
   return typeof role === 'number' && Number.isFinite(role) && role >= ROLE_ADMIN_USER;
 }
@@ -154,14 +169,36 @@ export function hasAdminTemplatePublishPermission(
   return self.permissions?.influencer_admin_write === true;
 }
 
+export function hasAdminTemplatePublishEntryAccess(
+  self: AdminSelfUserShape | null | undefined,
+): boolean {
+  if (!self || !isAdminUserRole(self.role)) return false;
+  const perms = self.permissions;
+  if (perms === null) return false;
+  if (
+    perms &&
+    Object.prototype.hasOwnProperty.call(perms, 'admin_permissions') &&
+    perms.admin_permissions !== undefined
+  ) {
+    const adminPerms = perms.admin_permissions;
+    if (!isRecord(adminPerms)) return false;
+    const presetPerms = adminPerms.influencer_preset;
+    if (!isRecord(presetPerms)) return false;
+    return presetPerms.publish === true;
+  }
+  return true;
+}
+
 export function shouldShowAdminPublishEntry(input: {
   dataMode: 'mock' | 'live';
   isGuest: boolean;
   isAdmin: boolean;
+  canAccessAdminPublish?: boolean;
   mockAdminEnabled?: boolean;
 }): boolean {
   if (input.dataMode === 'live') {
-    return !input.isGuest && input.isAdmin;
+    if (input.isGuest || !input.isAdmin) return false;
+    return input.canAccessAdminPublish ?? true;
   }
   return Boolean(input.mockAdminEnabled);
 }
@@ -185,10 +222,6 @@ export function validateAdminPublishLinkInput(rawInput: string): AdminPublishLin
     label: classified.label,
     dedupeKey,
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 function parseTemplateDto(raw: unknown): AdminPublishedTemplateDto | null {

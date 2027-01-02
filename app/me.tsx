@@ -96,6 +96,7 @@ export default function MeScreen() {
   })();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isAdmin = useAuthStore((s) => s.isAdmin);
+  const canAccessAdminPublish = useAuthStore((s) => s.canAccessAdminPublish);
   const canPublishTemplates = useAuthStore((s) => s.canPublishTemplates);
   const mockAdminEnabled = useAuthStore((s) => s.mockAdminEnabled);
   const setMockAdminEnabled = useAuthStore((s) => s.setMockAdminEnabled);
@@ -161,6 +162,7 @@ export default function MeScreen() {
     dataMode,
     isGuest,
     isAdmin,
+    canAccessAdminPublish,
     mockAdminEnabled,
   });
   const copyableAccountId = resolveCopyableAccountId({ isGuest, accountUsername });
@@ -196,6 +198,10 @@ export default function MeScreen() {
     }
   }
 
+  if (!showAdminPublishEntry && publishSheetOpen) {
+    setPublishSheetOpen(false);
+  }
+
   useEffect(() => {
     ensurePublishScope();
     if (focused && dataMode === 'live' && !isGuest) {
@@ -205,7 +211,7 @@ export default function MeScreen() {
           .getState()
           .refreshReferral({ dataMode, token, isGuest, accountKey });
       }
-      if (isAdmin && canPublishTemplates) {
+      if (isAdmin && canAccessAdminPublish && canPublishTemplates) {
         void syncPublishJobs();
       }
     }
@@ -216,6 +222,7 @@ export default function MeScreen() {
     token,
     accountKey,
     isAdmin,
+    canAccessAdminPublish,
     canPublishTemplates,
     refreshProfile,
     ensurePublishScope,
@@ -695,7 +702,7 @@ export default function MeScreen() {
       </ScrollView>
 
       <AdminPublishTemplateSheet
-        visible={publishSheetOpen}
+        visible={showAdminPublishEntry && publishSheetOpen}
         onClose={() => setPublishSheetOpen(false)}
       />
 
