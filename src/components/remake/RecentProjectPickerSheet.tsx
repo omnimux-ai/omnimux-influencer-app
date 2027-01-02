@@ -167,7 +167,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const accent = useThemeAccent();
   const t = useT();
   const locale = useLocale();
-  const { active = true, initialPrimaryTab = 'album' } = props;
+  const { active = true, initialPrimaryTab = 'templates' } = props;
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const dataMode = useAuthStore((s) => s.dataMode);

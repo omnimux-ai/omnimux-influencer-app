@@ -49,14 +49,9 @@ describe('Batch 3 account truthfulness, error recovery, and shared 44pt contract
     expect(src).not.toContain('✦');
   });
 
-  it('enforces TOUCH_TARGET_MIN across OverlayHeader creditPill and ReferenceTemplateCarousel controls', async () => {
-    const [headerSrc, carouselSrc] = await Promise.all([
-      readRepoFile('src/components/ui/OverlayHeader.tsx'),
-      readRepoFile('src/components/ui/ReferenceTemplateCarousel.tsx'),
-    ]);
+  it('enforces TOUCH_TARGET_MIN on OverlayHeader creditPill', async () => {
+    const headerSrc = await readRepoFile('src/components/ui/OverlayHeader.tsx');
 
     expect(headerSrc).toMatch(/creditPill:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
-    expect(carouselSrc).toMatch(/muteBtn:\s*\{[\s\S]*?width:\s*TOUCH_TARGET_MIN,\s*height:\s*TOUCH_TARGET_MIN/);
-    expect(carouselSrc).toMatch(/remakeBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
   });
 });

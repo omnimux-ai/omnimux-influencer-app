@@ -7,6 +7,7 @@ import {
   buildRecentProjectItems,
   evaluateRecentVideoEligibility,
   formatPickerDuration,
+  getReferencePickerPrimaryTabLabel,
   normalizeEpochMs,
   normalizeMediaLibraryDurationSec,
   resolveReferencePickerFooterSummary,
@@ -17,7 +18,7 @@ import {
 
 const bunFile = (
   globalThis as unknown as {
-    Bun: { file: (u: URL) => { text: () => Promise<string> } };
+    Bun: { file: (u: URL) => { text: () => Promise<string>; exists: () => Promise<boolean> } };
   }
 ).Bun.file;
 
@@ -25,13 +26,23 @@ function readRepoText(relPath: string): Promise<string> {
   return bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
 }
 
+function repoFileExists(relPath: string): Promise<boolean> {
+  return bunFile(new URL(`../../../../${relPath}`, import.meta.url)).exists();
+}
+
 describe('recent-projects domain rules', () => {
   it('exposes the 3 level-1 primary tabs in expected order', () => {
     expect(REFERENCE_PICKER_PRIMARY_TABS).toEqual([
+      { id: 'templates', label: '模板' },
       { id: 'album', label: '相册' },
-      { id: 'templates', label: '模板推荐' },
       { id: 'link', label: '链接导入' },
     ]);
+    expect(getReferencePickerPrimaryTabLabel('templates', 'zh-CN')).toBe('模板');
+    expect(getReferencePickerPrimaryTabLabel('album', 'zh-CN')).toBe('相册');
+    expect(getReferencePickerPrimaryTabLabel('link', 'zh-CN')).toBe('链接导入');
+    expect(getReferencePickerPrimaryTabLabel('templates', 'en')).toBe('Templates');
+    expect(getReferencePickerPrimaryTabLabel('album', 'en')).toBe('Photos');
+    expect(getReferencePickerPrimaryTabLabel('link', 'en')).toBe('Link');
   });
 
   it('formats picker footer summaries cleanly across album and templates primary tabs', () => {
@@ -225,10 +236,18 @@ describe('recent project picker architectural and UI contracts', () => {
       'shouldAutoOpenRecentProjectPicker({ focused, remakeAutoOpenPicker })',
     );
     expect(remakeSrc).toContain('clearRemakeAutoOpenPicker()');
-    expect(remakeSrc).toContain('!isRecentPickerVisible');
     expect(remakeSrc).toContain('<RecentProjectPickerSheet');
-    expect(remakeSrc).toContain("openRecentProjectPicker('album')");
+    expect(remakeSrc).toContain("useState<ReferencePickerPrimaryTab>('templates')");
+    expect(remakeSrc).toContain("autoOpenPicker\n    ? 'templates'");
+    expect(remakeSrc).toContain("openRecentProjectPicker('templates')");
+    expect(remakeSrc).not.toContain("openRecentProjectPicker('album')");
     expect(remakeSrc).toContain('initialPrimaryTab={resolvedRecentPickerPrimaryTab}');
+    expect(remakeSrc).not.toContain('ReferenceTemplateCarousel');
+    expect(remakeSrc).not.toContain('carouselPlaceholder');
+    expect(await repoFileExists('src/components/ui/ReferenceTemplateCarousel.tsx')).toBe(false);
+    expect(remakeSrc).toMatch(
+      /const items: UpperGridSlotId\[] = \[\s*'video',\s*'identity',/,
+    );
     expect(remakeSrc).not.toContain('onSyncWorks=');
     expect(remakeSrc).not.toContain('works={works}');
     expect(remakeSrc).not.toContain('linkImportOpen');
@@ -243,6 +262,7 @@ describe('recent project picker architectural and UI contracts', () => {
       readRepoText('src/components/ui/TemplateVideoPreviewModal.tsx'),
     ]);
 
+    expect(sheetSrc).toContain("initialPrimaryTab = 'templates'");
     expect(sheetSrc).toContain('REFERENCE_PICKER_PRIMARY_TABS');
     expect(sheetSrc).not.toContain('RECENT_PROJECT_TABS');
     expect(sheetSrc).not.toContain('最近项目');
