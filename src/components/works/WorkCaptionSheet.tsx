@@ -9,6 +9,7 @@ import {
 } from '@/domain/influencer/work-post';
 import { useT } from '@/i18n';
 import { copyTextToClipboard, openExternalShareApp } from '@/services/share/template-share-service';
+import { captureProductEvent } from '@/services/analytics/product-analytics';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, SHARE_APP_TONES, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -94,6 +95,9 @@ export function WorkCaptionSheet(props: WorkCaptionSheetProps) {
     const run = session.current;
     const result = await copyTextToClipboard(text);
     if (session.current === run) {
+      if (result.ok) {
+        captureProductEvent('work_exported', { media_type: 'video', destination: 'copy_caption' });
+      }
       toast(result.ok ? t('common.copied') : t('workCaption.copyFailed'), result.ok ? 'success' : 'error');
     }
   }
@@ -109,7 +113,11 @@ export function WorkCaptionSheet(props: WorkCaptionSheetProps) {
         saved, save: onSave, isCurrent: () => run === session.current,
         open: () => openExternalShareApp(destination),
       });
-      if (run === session.current && outcome === 'unavailable') setUnavailable(true);
+      if (run === session.current && outcome === 'unavailable') {
+        setUnavailable(true);
+      } else if (run === session.current && outcome === 'opened') {
+        captureProductEvent('work_exported', { media_type: 'video', destination: destination.id });
+      }
     } finally {
       launching.current = false;
       if (run === session.current) setOpening(false);

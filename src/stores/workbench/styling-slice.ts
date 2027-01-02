@@ -20,6 +20,8 @@ import { pinDefaultIdentityFirst } from '@/domain/influencer/remake-recipe';
 import { createIdempotentRequestId } from '@/domain/influencer/request-id';
 import { THREE_VIEW_LOCKED_ASPECT_RATIO, compileStylingRecipePrompt, compileStylingRequestPayload, getStylingCategoryLabel, getStylingOutputViewModeLabel, isSlotAllowedInThreeView, isStudioSheetViewMode, isVisualReferenceAccepted, quoteStylingGenerationCredits, resolveRetouchReferenceSlot, resolveStylingImageBudget, resolveStylingSupportedModes, resolveStylingTierSpec, validateStylingReadiness, type StylingOutputViewMode } from '@/domain/influencer/styling';
 import type { IdentityAspectRatio, InfluencerTask, OptimisticSubmissionPhase, StreamerIdentity, StylingRefSlot, StylingReferenceInput } from '@/domain/influencer/types';
+import { classifyTelemetryErrorCategory } from '@/domain/influencer/product-analytics';
+import { captureProductEvent } from '@/services/analytics/product-analytics';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
 import { persistLocalIdentityImages, savePersistedIdentities } from '@/services/storage/identity-storage';
 import { useAuthStore } from '../auth-store';
@@ -1067,6 +1069,15 @@ export function createStylingSlice(
 
           let finalSubjectUrls = uploadedSubjectUrls;
           let created: InfluencerTask;
+          const submitStartedAt = Date.now();
+          const reportStylingFailed = (err: unknown) => {
+            captureProductEvent('action_failed', {
+              action: 'styling_submit',
+              ...(err instanceof GatewayError ? { status_code: err.status } : {}),
+              error_code: classifyTelemetryErrorCategory(err),
+              duration_ms: Math.max(0, Date.now() - submitStartedAt),
+            });
+          };
           try {
             created = await gatewayApi.createStyling(token, {
               request_id: reqId,
@@ -1075,59 +1086,70 @@ export function createStylingSlice(
               ...compiled.payload,
             });
           } catch (submitErr) {
-            const staleSubjects = uploadedSubjectEntries.filter(
-              (entry) =>
-                !entry.freshlyUploaded &&
-                entry.hasLocalFallback &&
-                isTemporaryGatewayUploadUrl(entry.url),
-            );
-            if (!isGatewayStaleReferenceImageError(submitErr) || staleSubjects.length === 0) {
-              throw submitErr;
+            try {
+              const staleSubjects = uploadedSubjectEntries.filter(
+                (entry) =>
+                  !entry.freshlyUploaded &&
+                  entry.hasLocalFallback &&
+                  isTemporaryGatewayUploadUrl(entry.url),
+              );
+              if (!isGatewayStaleReferenceImageError(submitErr) || staleSubjects.length === 0) {
+                throw submitErr;
+              }
+              const healedEntries = await runWithConcurrencyLimit(
+                uploadedSubjectEntries,
+                DEFAULT_UPLOAD_CONCURRENCY,
+                async (entry) => {
+                  if (!staleSubjects.includes(entry)) {
+                    return entry;
+                  }
+                  const reuploaded = await uploadLocalOrAssetImageToGateway({
+                    token,
+                    source: entry.subject.uri,
+                    tag: 'styling-subject',
+                    knownMeta: entry.subject.meta,
+                    scope,
+                    forceReupload: true,
+                  });
+                  if (!reuploaded?.url) {
+                    throw submitErr;
+                  }
+                  return {
+                    ...entry,
+                    url: reuploaded.url,
+                    expiresAt: reuploaded.expiresAt,
+                    freshlyUploaded: true,
+                  };
+                },
+              );
+              finalSubjectUrls = healedEntries.map((entry) => entry.url);
+              persistPrimarySubjectRemote(healedEntries[0].url, healedEntries[0].expiresAt);
+              const retryCompiled = compileStylingPayloadForUrls(finalSubjectUrls);
+              if (!retryCompiled.ok) {
+                throw submitErr;
+              }
+              const retryRequestId = createIdempotentRequestId('styl', makeHexToken());
+              created = await gatewayApi.createStyling(token, {
+                request_id: retryRequestId,
+                surface: 'app',
+                ...(useFreeOnboardingSingleViewNow ? { use_free_onboarding_single_view: true } : {}),
+                ...retryCompiled.payload,
+              });
+            } catch (finalErr) {
+              reportStylingFailed(finalErr);
+              throw finalErr;
             }
-            const healedEntries = await runWithConcurrencyLimit(
-              uploadedSubjectEntries,
-              DEFAULT_UPLOAD_CONCURRENCY,
-              async (entry) => {
-                if (!staleSubjects.includes(entry)) {
-                  return entry;
-                }
-                const reuploaded = await uploadLocalOrAssetImageToGateway({
-                  token,
-                  source: entry.subject.uri,
-                  tag: 'styling-subject',
-                  knownMeta: entry.subject.meta,
-                  scope,
-                  forceReupload: true,
-                });
-                if (!reuploaded?.url) {
-                  throw submitErr;
-                }
-                return {
-                  ...entry,
-                  url: reuploaded.url,
-                  expiresAt: reuploaded.expiresAt,
-                  freshlyUploaded: true,
-                };
-              },
-            );
-            finalSubjectUrls = healedEntries.map((entry) => entry.url);
-            persistPrimarySubjectRemote(healedEntries[0].url, healedEntries[0].expiresAt);
-            const retryCompiled = compileStylingPayloadForUrls(finalSubjectUrls);
-            if (!retryCompiled.ok) {
-              throw submitErr;
-            }
-            const retryRequestId = createIdempotentRequestId('styl', makeHexToken());
-            created = await gatewayApi.createStyling(token, {
-              request_id: retryRequestId,
-              surface: 'app',
-              ...(useFreeOnboardingSingleViewNow ? { use_free_onboarding_single_view: true } : {}),
-              ...retryCompiled.payload,
-            });
           }
 
           if (input.autoSaveAsDefaultIdentity && finalSubjectUrls[0] && isJobActive()) {
             void get().analyzeLiveScreenshotAsync({ remoteImageUrl: finalSubjectUrls[0] });
           }
+
+          captureProductEvent('identity_creation_submitted', {
+            tool: 'styling',
+            model_id: tierSpecNow.modelId,
+            resolution: tierSpecNow.resolution,
+          });
 
           return {
             created,

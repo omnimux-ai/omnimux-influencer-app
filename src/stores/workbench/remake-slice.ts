@@ -26,6 +26,7 @@ import { STYLE_EXTRACT_DIM_META, STYLE_EXTRACT_UNIT_USD, computeNextExtractPollD
 import { MAX_STYLE_REF_HISTORY_PER_DIM, buildRefImageFromStyleHistory, buildStyleExtractRecordFromHistory, collectStyleRefHistoryPersistedFileNames, collectStyleRefHistoryUris, createStyleRefHistoryId, getStyleRefHistoryDefaultLabel, isStyleRefHistoryId, patchStyleReferenceHistoryItem, removeStyleReferenceHistoryItemFromMap, upsertStyleReferenceHistoryItem } from '@/domain/influencer/style-reference-history';
 import { filterStyleDefaultsForScope, getStyleDefaultHistoryId, isHistoryItemDefault, resolveDefaultStyleEntryFromActive, type StyleDefaultsByDim } from '@/domain/influencer/style-defaults';
 import type { ExtractedVideoInfo, InfluencerTask, RefImageItem, ShotSlotId, StyleCustomImages, StyleDimensionId, StyleExtractRecord, StyleOverrides, StyleReferenceHistoryByDim, StyleReferenceHistoryItem, VideoGenerationResolution, VideoQualityTier } from '@/domain/influencer/types';
+import { classifyTelemetryErrorCategory } from '@/domain/influencer/product-analytics';
 import { captureProductEvent } from '@/services/analytics/product-analytics';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
@@ -2664,172 +2665,197 @@ export function createRemakeSlice(
           let baseCreatePayload = assembleVideoPayload(resolvedEntries, resolvedVideo.fileUrl);
 
           let created: InfluencerTask;
+          const submitStartedAt = Date.now();
+          const reportRemakeFailed = (err: unknown) => {
+            captureProductEvent('action_failed', {
+              action: 'remake_submit',
+              ...(err instanceof GatewayError ? { status_code: err.status } : {}),
+              error_code: classifyTelemetryErrorCategory(err),
+              duration_ms: Math.max(0, Date.now() - submitStartedAt),
+            });
+          };
           try {
             created = await gatewayApi.createVideo(token, {
               request_id: reqId,
               ...baseCreatePayload,
             });
           } catch (submitErr) {
-            const staleImageEntries = resolvedEntries.filter(
-              (entry) =>
-                !entry.freshlyUploaded &&
-                !entry.planItem.catalogUses?.length &&
-                entry.resolvedUrl &&
-                isTemporaryGatewayUploadUrl(entry.resolvedUrl) &&
-                entry.planItem.localUri,
-            );
-            if (isGatewayStaleReferenceImageError(submitErr) && staleImageEntries.length > 0) {
-              const healedEntries = await runWithConcurrencyLimit(
-                resolvedEntries,
-                DEFAULT_UPLOAD_CONCURRENCY,
-                async (entry): Promise<ResolvedPlanEntry> => {
-                  if (!staleImageEntries.includes(entry) || !entry.planItem.localUri) {
-                    return entry;
-                  }
-                  const uploaded = await uploadLocalOrAssetImageToGateway({
-                    token,
-                    source: entry.planItem.localUri,
-                    tag: entry.planItem.fileName,
-                    knownMeta: {
-                      bytes: entry.planItem.bytes,
-                      mimeType: entry.planItem.mimeType,
-                    },
-                    scope,
-                    forceReupload: true,
-                  });
-                  if (!uploaded?.url) {
-                    throw submitErr;
-                  }
-                  return {
-                    planItem: entry.planItem,
-                    resolvedUrl: uploaded.url,
-                    resolvedExpiresAt: uploaded.expiresAt,
-                    freshlyUploaded: true,
-                    ...(entry.planItem.kind === 'identity' && entry.planItem.slot
-                      ? {
-                          identityCacheUpdate: {
-                            slot: entry.planItem.slot,
-                            url: uploaded.url,
-                            expiresAt: uploaded.expiresAt,
-                          },
-                        }
-                      : entry.planItem.kind === 'style' && entry.planItem.dim
+            try {
+              const staleImageEntries = resolvedEntries.filter(
+                (entry) =>
+                  !entry.freshlyUploaded &&
+                  !entry.planItem.catalogUses?.length &&
+                  entry.resolvedUrl &&
+                  isTemporaryGatewayUploadUrl(entry.resolvedUrl) &&
+                  entry.planItem.localUri,
+              );
+              if (isGatewayStaleReferenceImageError(submitErr) && staleImageEntries.length > 0) {
+                const healedEntries = await runWithConcurrencyLimit(
+                  resolvedEntries,
+                  DEFAULT_UPLOAD_CONCURRENCY,
+                  async (entry): Promise<ResolvedPlanEntry> => {
+                    if (!staleImageEntries.includes(entry) || !entry.planItem.localUri) {
+                      return entry;
+                    }
+                    const uploaded = await uploadLocalOrAssetImageToGateway({
+                      token,
+                      source: entry.planItem.localUri,
+                      tag: entry.planItem.fileName,
+                      knownMeta: {
+                        bytes: entry.planItem.bytes,
+                        mimeType: entry.planItem.mimeType,
+                      },
+                      scope,
+                      forceReupload: true,
+                    });
+                    if (!uploaded?.url) {
+                      throw submitErr;
+                    }
+                    return {
+                      planItem: entry.planItem,
+                      resolvedUrl: uploaded.url,
+                      resolvedExpiresAt: uploaded.expiresAt,
+                      freshlyUploaded: true,
+                      ...(entry.planItem.kind === 'identity' && entry.planItem.slot
                         ? {
-                            styleCustomCacheUpdate: {
-                              dim: entry.planItem.dim,
-                              localUri: entry.planItem.localUri,
+                            identityCacheUpdate: {
+                              slot: entry.planItem.slot,
                               url: uploaded.url,
                               expiresAt: uploaded.expiresAt,
                             },
                           }
-                        : entry.planItem.kind === 'custom' && !entry.planItem.dim
+                        : entry.planItem.kind === 'style' && entry.planItem.dim
                           ? {
-                              customRefCacheUpdate: {
-                                customId: entry.planItem.customId,
+                              styleCustomCacheUpdate: {
+                                dim: entry.planItem.dim,
                                 localUri: entry.planItem.localUri,
                                 url: uploaded.url,
                                 expiresAt: uploaded.expiresAt,
                               },
                             }
-                          : {}),
-                  };
-                },
-              );
-              resolvedEntries = healedEntries;
-              persistResolvedPlanCaches(resolvedEntries);
-              baseCreatePayload = assembleVideoPayload(resolvedEntries, resolvedVideo.fileUrl);
-              const retryRequestId = createIdempotentRequestId('vid', makeHexToken());
-              created = await gatewayApi.createVideo(token, {
-                request_id: retryRequestId,
-                ...baseCreatePayload,
-              });
-            } else {
-              const canSelfHealVideo =
-                isGatewayVideoTimelineOrContainerError(submitErr) &&
-                isVideoNormalizerAvailable() &&
-                !resolvedVideo.normalized;
-              if (!canSelfHealVideo) {
-                throw submitErr;
-              }
-              const sourceLocalUri = shouldCheckLocalVideoForNormalization(resolvedVideo.localUri)
-                ? resolvedVideo.localUri
-                : (
-                    await downloadExtractedVideoToCache({
-                      downloadUrl: resolvedVideo.fileUrl,
-                      container: snapshotRefVideo.container === 'mov' ? 'mov' : 'mp4',
-                      cacheKey: 'heal',
-                    })
-                  ).localUri;
-              const healed = await normalizeReferenceVideoForGateway({
-                localUri: sourceLocalUri,
-                fileName: snapshotRefVideo.fileName,
-                mimeType: resolvedVideo.mimeType,
-                bytes: resolvedVideo.bytes,
-                force: true,
-              });
-              const healedMeta = await resolveLocalFileMeta({
-                uri: healed.uri,
-                knownBytes: healed.bytes,
-                knownMime: healed.mimeType,
-                fallbackMime: 'video/mp4',
-              });
-              if (healedMeta.bytes <= 0) {
-                throw submitErr;
-              }
-              const healedFileName = buildSafeVideoUploadFileName(
-                healed.fileName,
-                'mp4',
-                snapshotRefVideo.sourcePlatform,
-              );
-              const healedUpload = await uploadLocalMediaToGateway({
-                token,
-                localUri: healed.uri,
-                fileName: healedFileName,
-                mimeType: 'video/mp4',
-                fileSize: healedMeta.bytes,
-              });
-              if (!healedUpload.fileUrl) {
-                throw submitErr;
-              }
-              const latestAfterHeal = get().refVideo;
-              if (
-                isJobActive() &&
-                latestAfterHeal &&
-                latestAfterHeal.uri === snapshotRefVideo.uri
-              ) {
-                set({
-                  refVideo: {
-                    ...latestAfterHeal,
-                    uri: healed.uri,
-                    container: 'mp4',
-                    bytes: healedMeta.bytes,
-                    mimeType: 'video/mp4',
-                    uploadedGatewayUrl: healedUpload.fileUrl,
-                    ...(healedUpload.fileId
-                      ? { uploadedGatewayFileId: healedUpload.fileId }
-                      : { uploadedGatewayFileId: undefined }),
-                    ...(healedUpload.expiresAt !== undefined
-                      ? { uploadedGatewayUrlExpiresAt: healedUpload.expiresAt }
-                      : { uploadedGatewayUrlExpiresAt: undefined }),
+                          : entry.planItem.kind === 'custom' && !entry.planItem.dim
+                            ? {
+                                customRefCacheUpdate: {
+                                  customId: entry.planItem.customId,
+                                  localUri: entry.planItem.localUri,
+                                  url: uploaded.url,
+                                  expiresAt: uploaded.expiresAt,
+                                },
+                              }
+                            : {}),
+                    };
                   },
+                );
+                resolvedEntries = healedEntries;
+                persistResolvedPlanCaches(resolvedEntries);
+                baseCreatePayload = assembleVideoPayload(resolvedEntries, resolvedVideo.fileUrl);
+                const retryRequestId = createIdempotentRequestId('vid', makeHexToken());
+                created = await gatewayApi.createVideo(token, {
+                  request_id: retryRequestId,
+                  ...baseCreatePayload,
+                });
+              } else {
+                const canSelfHealVideo =
+                  isGatewayVideoTimelineOrContainerError(submitErr) &&
+                  isVideoNormalizerAvailable() &&
+                  !resolvedVideo.normalized;
+                if (!canSelfHealVideo) {
+                  throw submitErr;
+                }
+                const sourceLocalUri = shouldCheckLocalVideoForNormalization(resolvedVideo.localUri)
+                  ? resolvedVideo.localUri
+                  : (
+                      await downloadExtractedVideoToCache({
+                        downloadUrl: resolvedVideo.fileUrl,
+                        container: snapshotRefVideo.container === 'mov' ? 'mov' : 'mp4',
+                        cacheKey: 'heal',
+                      })
+                    ).localUri;
+                const healed = await normalizeReferenceVideoForGateway({
+                  localUri: sourceLocalUri,
+                  fileName: snapshotRefVideo.fileName,
+                  mimeType: resolvedVideo.mimeType,
+                  bytes: resolvedVideo.bytes,
+                  force: true,
+                });
+                const healedMeta = await resolveLocalFileMeta({
+                  uri: healed.uri,
+                  knownBytes: healed.bytes,
+                  knownMime: healed.mimeType,
+                  fallbackMime: 'video/mp4',
+                });
+                if (healedMeta.bytes <= 0) {
+                  throw submitErr;
+                }
+                const healedFileName = buildSafeVideoUploadFileName(
+                  healed.fileName,
+                  'mp4',
+                  snapshotRefVideo.sourcePlatform,
+                );
+                const healedUpload = await uploadLocalMediaToGateway({
+                  token,
+                  localUri: healed.uri,
+                  fileName: healedFileName,
+                  mimeType: 'video/mp4',
+                  fileSize: healedMeta.bytes,
+                });
+                if (!healedUpload.fileUrl) {
+                  throw submitErr;
+                }
+                const latestAfterHeal = get().refVideo;
+                if (
+                  isJobActive() &&
+                  latestAfterHeal &&
+                  latestAfterHeal.uri === snapshotRefVideo.uri
+                ) {
+                  set({
+                    refVideo: {
+                      ...latestAfterHeal,
+                      uri: healed.uri,
+                      container: 'mp4',
+                      bytes: healedMeta.bytes,
+                      mimeType: 'video/mp4',
+                      uploadedGatewayUrl: healedUpload.fileUrl,
+                      ...(healedUpload.fileId
+                        ? { uploadedGatewayFileId: healedUpload.fileId }
+                        : { uploadedGatewayFileId: undefined }),
+                      ...(healedUpload.expiresAt !== undefined
+                        ? { uploadedGatewayUrlExpiresAt: healedUpload.expiresAt }
+                        : { uploadedGatewayUrlExpiresAt: undefined }),
+                    },
+                  });
+                }
+                const healCacheKey = buildScopedVideoSourceCacheKey(scope, snapshotRefVideo.uri);
+                if (healCacheKey) {
+                  localVideoUploadCache.setResolved(healCacheKey, {
+                    url: healedUpload.fileUrl,
+                    ...(healedUpload.fileId ? { fileId: healedUpload.fileId } : {}),
+                    expiresAt: healedUpload.expiresAt,
+                  });
+                }
+                const retryRequestId = createIdempotentRequestId('vid', makeHexToken());
+                created = await gatewayApi.createVideo(token, {
+                  ...baseCreatePayload,
+                  request_id: retryRequestId,
+                  video_url: healedUpload.fileUrl,
                 });
               }
-              const healCacheKey = buildScopedVideoSourceCacheKey(scope, snapshotRefVideo.uri);
-              if (healCacheKey) {
-                localVideoUploadCache.setResolved(healCacheKey, {
-                  url: healedUpload.fileUrl,
-                  ...(healedUpload.fileId ? { fileId: healedUpload.fileId } : {}),
-                  expiresAt: healedUpload.expiresAt,
-                });
-              }
-              const retryRequestId = createIdempotentRequestId('vid', makeHexToken());
-              created = await gatewayApi.createVideo(token, {
-                ...baseCreatePayload,
-                request_id: retryRequestId,
-                video_url: healedUpload.fileUrl,
-              });
+            } catch (finalErr) {
+              reportRemakeFailed(finalErr);
+              throw finalErr;
             }
           }
+
+          captureProductEvent('remake_submitted', {
+            resolution: targetResolution,
+            quality_tier: targetQualityTier ?? 'standard',
+            duration_sec: billableDuration,
+            ref_source: exploreTemplate
+              ? 'template'
+              : snapshotSourceImportId
+                ? 'link_import'
+                : 'local_album',
+          });
 
           return {
             created,
@@ -2844,11 +2870,6 @@ export function createRemakeSlice(
       activeToken,
     );
 
-    captureProductEvent('remake_submitted', {
-      resolution: targetResolution,
-      quality_tier: targetQualityTier ?? 'standard',
-      duration_sec: billableDuration,
-    });
     return true;
   },
 

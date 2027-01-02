@@ -18,6 +18,8 @@ import { isHttpSchemeUrl, isPublicHttpsMediaUrl, resolveReusableRemoteUrl } from
 import { DEFAULT_UPLOAD_CONCURRENCY, addHiddenWorkId, runWithConcurrencyLimit } from '@/domain/influencer/network-resilience';
 import { TASKS_PAGE_SIZE, computeTaskPageHasMore } from '@/domain/influencer/pagination';
 import { RAW_QUOTA_PER_CREDIT, quoteCharacterCredits, rawQuotaToCredits } from '@/domain/influencer/pricing';
+import { classifyTelemetryErrorCategory } from '@/domain/influencer/product-analytics';
+import { captureProductEvent } from '@/services/analytics/product-analytics';
 import { createIdempotentRequestId } from '@/domain/influencer/request-id';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
@@ -397,9 +399,26 @@ export function createWorksUpscaleSlice(
 
           markCreating();
 
-          const created = await gatewayApi.createUpscale(token, {
-            request_id: reqId,
-            ...compiled.payload,
+          const submitStartedAt = Date.now();
+          let created: InfluencerTask;
+          try {
+            created = await gatewayApi.createUpscale(token, {
+              request_id: reqId,
+              ...compiled.payload,
+            });
+          } catch (submitErr) {
+            captureProductEvent('action_failed', {
+              action: 'upscale_video_submit',
+              ...(submitErr instanceof GatewayError ? { status_code: submitErr.status } : {}),
+              error_code: classifyTelemetryErrorCategory(submitErr),
+              duration_ms: Math.max(0, Date.now() - submitStartedAt),
+            });
+            throw submitErr;
+          }
+
+          captureProductEvent('upscale_submitted', {
+            media_type: 'video',
+            target_spec: form.resolution,
           });
 
           return {
@@ -760,9 +779,26 @@ export function createWorksUpscaleSlice(
 
           markCreating();
 
-          const created = await gatewayApi.createUpscale(token, {
-            request_id: reqId,
-            ...compiled.payload,
+          const submitStartedAt = Date.now();
+          let created: InfluencerTask;
+          try {
+            created = await gatewayApi.createUpscale(token, {
+              request_id: reqId,
+              ...compiled.payload,
+            });
+          } catch (submitErr) {
+            captureProductEvent('action_failed', {
+              action: 'upscale_image_submit',
+              ...(submitErr instanceof GatewayError ? { status_code: submitErr.status } : {}),
+              error_code: classifyTelemetryErrorCategory(submitErr),
+              duration_ms: Math.max(0, Date.now() - submitStartedAt),
+            });
+            throw submitErr;
+          }
+
+          captureProductEvent('upscale_submitted', {
+            media_type: 'image',
+            target_spec: form.resolution,
           });
 
           return {
@@ -953,8 +989,12 @@ export function createWorksUpscaleSlice(
           };
         },
         execute: async ({ token, requestId: reqId }) => {
+          const submitStartedAt = Date.now();
           try {
             const created = await gatewayApi.createMultiView(token, taskId, reqId);
+            captureProductEvent('identity_creation_submitted', {
+              tool: 'multiview',
+            });
             return {
               created,
               localMeta: {
@@ -962,6 +1002,14 @@ export function createWorksUpscaleSlice(
                 cover: mvCover,
               },
             };
+          } catch (submitErr) {
+            captureProductEvent('action_failed', {
+              action: 'multiview_submit',
+              ...(submitErr instanceof GatewayError ? { status_code: submitErr.status } : {}),
+              error_code: classifyTelemetryErrorCategory(submitErr),
+              duration_ms: Math.max(0, Date.now() - submitStartedAt),
+            });
+            throw submitErr;
           } finally {
             generatingMultiViewTaskIds.delete(taskId);
           }

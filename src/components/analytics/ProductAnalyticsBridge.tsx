@@ -1,17 +1,20 @@
 import { usePathname } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 import {
+  flushProductAnalytics,
   initProductAnalytics,
   syncProductAnalyticsSession,
+  trackProductLifecycle,
   trackProductScreen,
 } from '@/services/analytics/product-analytics';
 import { useAuthStore } from '@/stores/auth-store';
 
 /**
- * Headless bridge that wires the global (Starmiro) edition to PostHog Cloud:
- * SDK initialization, signed-in account identity sync, and route screen views.
- * Every call is a no-op for the cn edition, mock sessions, or builds without
- * a PostHog project token (dev/preview).
+ * Headless bridge that wires dual-edition product analytics:
+ * - global (Starmiro): PostHog Cloud (EU)
+ * - cn (创造她): first-party Gateway batching into Volcengine TLS
+ * Every call is a no-op in __DEV__, mock sessions, or unconfigured global builds.
  */
 export function ProductAnalyticsBridge() {
   const pathname = usePathname();
@@ -20,9 +23,27 @@ export function ProductAnalyticsBridge() {
   const token = useAuthStore((s) => s.token);
   const isGuest = useAuthStore((s) => s.isGuest);
   const accountKey = useAuthStore((s) => s.accountKey);
+  const enteredBackgroundRef = useRef(false);
 
   useEffect(() => {
     void initProductAnalytics();
+    trackProductLifecycle('cold_start');
+  }, []);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        if (nextState === 'background') {
+          enteredBackgroundRef.current = true;
+          trackProductLifecycle('background');
+        }
+        void flushProductAnalytics();
+      } else if (enteredBackgroundRef.current && nextState === 'active') {
+        enteredBackgroundRef.current = false;
+        trackProductLifecycle('foreground');
+      }
+    });
+    return () => sub.remove();
   }, []);
 
   useEffect(() => {
