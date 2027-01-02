@@ -31,7 +31,7 @@ test('redirects legacy starmiro.omnimux.ai root to museher.omnimux.ai with 301',
 test('redirects legacy starmiro.omnimux.ai subpaths preserving query string', async () => {
   const { env, calls } = createEnv();
   const res = await worker.fetch(
-    new Request('https://starmiro.omnimux.ai/privacy?lang=zh'),
+    new Request('https://STARMiro.OMNIMUX.AI/privacy?lang=zh'),
     env,
   );
   assert.equal(res.status, 301);
@@ -39,9 +39,30 @@ test('redirects legacy starmiro.omnimux.ai subpaths preserving query string', as
   assert.deepEqual(calls, []);
 });
 
+test('prevents open redirects on protocol-relative and backslash paths', async () => {
+  const cases = [
+    [
+      'https://starmiro.omnimux.ai//evil.com/phish?x=1',
+      'https://museher.omnimux.ai/evil.com/phish?x=1',
+    ],
+    [
+      'https://starmiro.omnimux.ai/\\evil.com/phish',
+      'https://museher.omnimux.ai/evil.com/phish',
+    ],
+  ];
+  for (const [input, expected] of cases) {
+    const { env, calls } = createEnv();
+    const res = await worker.fetch(new Request(input), env);
+    assert.equal(res.status, 301);
+    assert.equal(res.headers.get('location'), expected);
+    assert.deepEqual(calls, []);
+  }
+});
+
 test('passes legacy version manifest and AASA through to ASSETS without redirecting', async () => {
   for (const url of [
     'https://starmiro.omnimux.ai/version-global.json',
+    'https://starmiro.omnimux.ai/version-global.json?t=123',
     'https://starmiro.omnimux.ai/.well-known/apple-app-site-association',
   ]) {
     const { env, calls } = createEnv();

@@ -12,7 +12,9 @@ export default {
       url.hostname.toLowerCase() === LEGACY_HOST &&
       !LEGACY_PASSTHROUGH_PATHS.has(url.pathname)
     ) {
-      const target = new URL(url.pathname + url.search, CANONICAL_ORIGIN);
+      const target = new URL(CANONICAL_ORIGIN);
+      target.pathname = `/${url.pathname.replace(/^[\\/]+/, '')}`;
+      target.search = url.search;
       return Response.redirect(target.toString(), 301);
     }
     return env.ASSETS.fetch(request);
