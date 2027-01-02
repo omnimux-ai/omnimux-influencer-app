@@ -248,6 +248,10 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
       return { kind: 'enqueued', job };
     }
 
+    if (auth.isGuest || !auth.isAdmin || !auth.canAccessAdminPublish) {
+      return { kind: 'error', message: tActive('store.auth.noPublishPerm') };
+    }
+
     if (!auth.token) {
       return { kind: 'error', message: tActive('store.admin.sessionExpired') };
     }
@@ -309,6 +313,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
       !auth.token ||
       auth.isGuest ||
       !auth.isAdmin ||
+      !auth.canAccessAdminPublish ||
       !auth.canPublishTemplates
     ) {
       stopPolling();

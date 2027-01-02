@@ -197,6 +197,17 @@ export interface SelfUserInfo {
   role?: number;
   permissions?: {
     influencer_admin_write?: boolean;
+    admin_permissions?: {
+      admin_console?: {
+        full_access?: boolean;
+        [key: string]: unknown;
+      };
+      influencer_preset?: {
+        publish?: boolean;
+        [key: string]: unknown;
+      };
+      [key: string]: unknown;
+    };
     [key: string]: unknown;
   };
   phone_masked?: string;

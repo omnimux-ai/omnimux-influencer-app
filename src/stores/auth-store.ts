@@ -11,6 +11,7 @@ import {
   type DataMode,
 } from '@/config/env';
 import {
+  hasAdminTemplatePublishEntryAccess,
   hasAdminTemplatePublishPermission,
   isAdminUserRole,
 } from '@/domain/influencer/admin-template-publish';
@@ -155,6 +156,7 @@ interface AuthState {
   avatarUrl: string | null;
   userRole: number;
   isAdmin: boolean;
+  canAccessAdminPublish: boolean;
   canPublishTemplates: boolean;
   mockAdminEnabled: boolean;
   phoneMasked: string | null;
@@ -399,6 +401,7 @@ async function completeNativeAuthSession(
     avatarUrl: nextAvatarUrl,
     userRole: typeof me.role === 'number' ? me.role : 0,
     isAdmin: isAdminUserRole(me.role),
+    canAccessAdminPublish: hasAdminTemplatePublishEntryAccess(me),
     canPublishTemplates: hasAdminTemplatePublishPermission(me),
     phoneMasked: me.phone_masked || outcome.user.phone_masked || null,
     emailMasked: resolveMaskedEmail(me, outcome.user.email_masked),
@@ -438,6 +441,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   avatarUrl: null,
   userRole: 0,
   isAdmin: false,
+  canAccessAdminPublish: false,
   canPublishTemplates: false,
   mockAdminEnabled: false,
   phoneMasked: null,
@@ -515,6 +519,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         avatarUrl: null,
         userRole: 0,
         isAdmin: false,
+        canAccessAdminPublish: false,
         canPublishTemplates: false,
         phoneMasked: null,
         emailMasked: null,
@@ -592,6 +597,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         avatarUrl: nextAvatarUrl,
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
+        canAccessAdminPublish: hasAdminTemplatePublishEntryAccess(me),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
         emailMasked: resolveMaskedEmail(me),
@@ -649,6 +655,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         token: stored,
         accountKey: storedAccountKey,
         isGuest: false,
+        userRole: 0,
+        isAdmin: false,
+        canAccessAdminPublish: false,
+        canPublishTemplates: false,
         username:
           existingUsername &&
           existingUsername !== '内测体验官' &&
@@ -684,6 +694,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         avatarUrl: null,
         userRole: 0,
         isAdmin: false,
+        canAccessAdminPublish: false,
         canPublishTemplates: false,
         mockAdminEnabled: false,
         phoneMasked: null,
@@ -724,6 +735,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         avatarUrl: null,
         userRole: 0,
         isAdmin: false,
+        canAccessAdminPublish: false,
         canPublishTemplates: false,
         mockAdminEnabled: false,
         phoneMasked: null,
@@ -799,6 +811,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       avatarUrl: null,
       userRole: 0,
       isAdmin: false,
+      canAccessAdminPublish: false,
       canPublishTemplates: false,
       phoneMasked: null,
       emailMasked: null,
@@ -835,6 +848,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       accountUsername: 'demo_starmiro',
       displayName: demoUser,
       avatarUrl: null,
+      userRole: 0,
+      isAdmin: false,
+      canAccessAdminPublish: false,
+      canPublishTemplates: false,
       phoneMasked: null,
       emailMasked: null,
       accountEmail: null,
@@ -879,6 +896,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       accountUsername: '',
       displayName: '',
       avatarUrl: null,
+      userRole: 0,
+      isAdmin: false,
+      canAccessAdminPublish: false,
+      canPublishTemplates: false,
       phoneMasked: null,
       emailMasked: null,
       accountEmail: null,
@@ -1017,6 +1038,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         avatarUrl: nextAvatarUrl,
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
+        canAccessAdminPublish: hasAdminTemplatePublishEntryAccess(me),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
         emailMasked: resolveMaskedEmail(me),
@@ -1192,6 +1214,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         avatarUrl: nextAvatarUrl,
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
+        canAccessAdminPublish: true,
         canPublishTemplates: true,
         phoneMasked: me.phone_masked || null,
         emailMasked: resolveMaskedEmail(me),
@@ -1754,6 +1777,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       avatarUrl: null,
       userRole: 0,
       isAdmin: false,
+      canAccessAdminPublish: false,
       canPublishTemplates: false,
       phoneMasked: null,
       emailMasked: null,
@@ -1848,6 +1872,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         avatarUrl: nextAvatarUrl,
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
+        canAccessAdminPublish: hasAdminTemplatePublishEntryAccess(me),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
         emailMasked: resolveMaskedEmail(me),

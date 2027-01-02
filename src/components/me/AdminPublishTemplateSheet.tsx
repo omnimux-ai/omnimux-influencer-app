@@ -66,6 +66,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
   const invalidatedJobIdsRef = useRef<Set<string>>(new Set());
   const dataMode = useAuthStore((s) => s.dataMode);
   const isAdmin = useAuthStore((s) => s.isAdmin);
+  const canAccessAdminPublish = useAuthStore((s) => s.canAccessAdminPublish);
   const canPublishTemplates = useAuthStore((s) => s.canPublishTemplates);
   const loginBusy = useAuthStore((s) => s.loginBusy);
   const userCodePrompt = useAuthStore((s) => s.userCodePrompt);
@@ -111,22 +112,31 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
   const hasSucceededJob = jobs.some((item) => item.status === 'succeeded');
   const hasFinishedJob = jobs.some((item) => !isAdminPublishJobActive(item.status));
   const needsScopeUpgrade =
-    dataMode === 'live' && isAdmin && (!canPublishTemplates || scopeDeniedByServer);
+    dataMode === 'live' &&
+    isAdmin &&
+    canAccessAdminPublish &&
+    (!canPublishTemplates || scopeDeniedByServer);
 
   useEffect(() => {
     ensureScope();
-    if (dataMode === 'live' && isAdmin && canPublishTemplates) {
+    if (dataMode === 'live' && isAdmin && canAccessAdminPublish && canPublishTemplates) {
       void syncJobs();
     }
     const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active' && dataMode === 'live' && isAdmin && canPublishTemplates) {
+      if (
+        nextState === 'active' &&
+        dataMode === 'live' &&
+        isAdmin &&
+        canAccessAdminPublish &&
+        canPublishTemplates
+      ) {
         void syncJobs();
       }
     });
     return () => {
       sub.remove();
     };
-  }, [canPublishTemplates, dataMode, ensureScope, isAdmin, syncJobs]);
+  }, [canAccessAdminPublish, canPublishTemplates, dataMode, ensureScope, isAdmin, syncJobs]);
 
   const handleClose = () => {
     if (submitting || loginBusy) return;

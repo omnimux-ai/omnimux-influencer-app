@@ -11,6 +11,7 @@ import {
   getAdminPublishExtractElementLabel,
   getAdminPublishExtractElementStatusLabel,
   getAdminPublishJobStatusLabel,
+  hasAdminTemplatePublishEntryAccess,
   hasAdminTemplatePublishPermission,
   hasIngestedAdminPublishElements,
   isAdminPublishJobActive,
@@ -52,10 +53,104 @@ describe('admin template publish domain rules', () => {
     ).toBe(false);
   });
 
+  it('controls entry access using role and admin_permissions fail-closed', () => {
+    expect(hasAdminTemplatePublishEntryAccess(null)).toBe(false);
+    expect(hasAdminTemplatePublishEntryAccess(undefined)).toBe(false);
+    expect(hasAdminTemplatePublishEntryAccess({ role: 1 })).toBe(false);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 1,
+        permissions: { admin_permissions: { influencer_preset: { publish: true } } },
+      }),
+    ).toBe(false);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 10,
+        permissions: {
+          influencer_admin_write: false,
+          admin_permissions: {
+            admin_console: { full_access: false },
+            influencer_preset: { publish: true },
+          },
+        },
+      }),
+    ).toBe(true);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 10,
+        permissions: {
+          influencer_admin_write: false,
+          admin_permissions: {
+            admin_console: { full_access: true },
+            influencer_preset: { publish: false },
+          },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 10,
+        permissions: {
+          admin_permissions: {},
+        },
+      }),
+    ).toBe(false);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 10,
+        permissions: {
+          admin_permissions: null as unknown as Record<string, unknown>,
+        },
+      }),
+    ).toBe(false);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 10,
+        permissions: {
+          influencer_admin_write: true,
+        },
+      }),
+    ).toBe(true);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 100,
+        permissions: {
+          admin_permissions: {
+            admin_console: { full_access: true },
+            influencer_preset: { publish: true },
+          },
+        },
+      }),
+    ).toBe(true);
+    // Legacy gateway omitting admin_permissions still falls back to role >= 10
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 10,
+        permissions: { influencer_admin_write: false },
+      }),
+    ).toBe(true);
+  });
+
   it('controls entry visibility for live admin vs mock debug mode', () => {
     expect(
       shouldShowAdminPublishEntry({ dataMode: 'live', isGuest: false, isAdmin: true }),
     ).toBe(true);
+    expect(
+      shouldShowAdminPublishEntry({
+        dataMode: 'live',
+        isGuest: false,
+        isAdmin: true,
+        canAccessAdminPublish: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowAdminPublishEntry({
+        dataMode: 'live',
+        isGuest: false,
+        isAdmin: true,
+        canAccessAdminPublish: false,
+      }),
+    ).toBe(false);
     expect(
       shouldShowAdminPublishEntry({ dataMode: 'live', isGuest: true, isAdmin: true }),
     ).toBe(false);
@@ -78,6 +173,47 @@ describe('admin template publish domain rules', () => {
         mockAdminEnabled: true,
       }),
     ).toBe(true);
+  });
+
+  it('wires admin publish capability and resets privilege flags across auth transitions', async () => {
+    const bunRuntime = (
+      globalThis as unknown as {
+        Bun: { file: (u: URL) => { text: () => Promise<string> } };
+      }
+    ).Bun;
+    const repoRootUrl = new URL('../../../../', import.meta.url);
+    const readRepoFile = (rel: string) => bunRuntime.file(new URL(rel, repoRootUrl)).text();
+
+    const meSrc = await readRepoFile('app/me.tsx');
+    expect(meSrc).toContain('canAccessAdminPublish');
+    expect(meSrc).toContain('isAdmin && canAccessAdminPublish && canPublishTemplates');
+    expect(meSrc).toContain('visible={showAdminPublishEntry && publishSheetOpen}');
+    expect(meSrc).toContain('if (!showAdminPublishEntry && publishSheetOpen)');
+
+    const sheetSrc = await readRepoFile('src/components/me/AdminPublishTemplateSheet.tsx');
+    expect(sheetSrc).toContain('canAccessAdminPublish');
+    expect(sheetSrc).toContain('isAdmin &&\n    canAccessAdminPublish &&');
+
+    const storeSrc = await readRepoFile('src/stores/admin-publish-store.ts');
+    expect(storeSrc).toContain('!auth.canAccessAdminPublish');
+
+    const authSrc = await readRepoFile('src/stores/auth-store.ts');
+    expect(authSrc).toContain('canAccessAdminPublish: hasAdminTemplatePublishEntryAccess(me)');
+    for (const anchor of [
+      'async signInDemo()',
+      'async applyDevAuthToken(',
+      'async signOut()',
+      'async handleSessionExpired(',
+      'Preserve credentials on transient network/5xx errors',
+    ]) {
+      const idx = authSrc.indexOf(anchor);
+      expect(idx).toBeGreaterThan(-1);
+      const slice = authSrc.slice(idx, idx + 1500);
+      expect(slice).toContain('userRole: 0');
+      expect(slice).toContain('isAdmin: false');
+      expect(slice).toContain('canAccessAdminPublish: false');
+      expect(slice).toContain('canPublishTemplates: false');
+    }
   });
 
   it('validates supported links and builds deterministic dedupe keys', () => {
