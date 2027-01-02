@@ -77,6 +77,7 @@ import {
 import { InkButton } from './InkButton';
 import { ModalActionNotice } from './ModalActionNotice';
 import { useMeasuredMediaRatios } from './useMeasuredMediaRatios';
+import { captureProductEvent } from '@/services/analytics/product-analytics';
 import { useMediaSaveAction } from './useMediaSaveAction';
 
 interface WorkPreviewModalProps {
@@ -439,6 +440,10 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
 
   const handleShare = () => {
     if (!task) return;
+    const mediaType = isVideoTaskKind(task.kind) ? 'video' : 'image';
+    const recordExport = (destination: 'system_share' | 'copy_link') => {
+      captureProductEvent('work_exported', { media_type: mediaType, destination });
+    };
     if (isLocalImportedTask(task)) {
       const localFileUri = isVideoTaskKind(task.kind)
         ? (typeof task.video_uri === 'string' ? task.video_uri.trim() : '')
@@ -449,6 +454,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       if (Platform.OS === 'web') {
         const nav = typeof navigator !== 'undefined' ? navigator : undefined;
         if (remoteSourceUrl && nav && typeof nav.share === 'function') {
+          recordExport('system_share');
           void nav
             .share({
               title: t('workPreview.shareTitle', { brand: brandName, title: localizedTitle }),
@@ -461,7 +467,10 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         if (remoteSourceUrl && nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
           void nav.clipboard
             .writeText(remoteSourceUrl)
-            .then(() => showToast(t('workPreview.copiedSource'), 'success'))
+            .then(() => {
+              recordExport('copy_link');
+              showToast(t('workPreview.copiedSource'), 'success');
+            })
             .catch(() => showToast(t('workPreview.copyUnsupported'), 'info'));
           return;
         }
@@ -470,13 +479,16 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       }
 
       if (Platform.OS === 'ios' && localFileUri.startsWith('file://')) {
+        recordExport('system_share');
         void Share.share({ url: localFileUri });
         return;
       }
       if (remoteSourceUrl) {
+        recordExport('system_share');
         void Share.share({ message: `${localizedTitle} ${remoteSourceUrl}` });
         return;
       }
+      recordExport('system_share');
       void Share.share({ message: localizedTitle });
       return;
     }
@@ -488,6 +500,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
           ? cachedMultiviewSource
           : cachedPosterSource;
       if (candidateCachedUri && verifyCachedWorkFileExists(candidateCachedUri)) {
+        recordExport('system_share');
         void Share.share({ url: candidateCachedUri });
         return;
       }
@@ -500,6 +513,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     if (Platform.OS === 'web') {
       const nav = typeof navigator !== 'undefined' ? navigator : undefined;
       if (nav && typeof nav.share === 'function') {
+        recordExport('system_share');
         void nav
           .share({
             title: t('workPreview.shareTitle', { brand: brandName, title: localizedTitle }),
@@ -512,13 +526,17 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
         void nav.clipboard
           .writeText(shareUrl || message)
-          .then(() => showToast(t('workPreview.copiedWork'), 'success'))
+          .then(() => {
+            recordExport('copy_link');
+            showToast(t('workPreview.copiedWork'), 'success');
+          })
           .catch(() => showToast(t('workPreview.copyUnsupported'), 'info'));
         return;
       }
       showToast(t('workPreview.webShareHint'), 'info');
       return;
     }
+    recordExport('system_share');
     void Share.share({ message });
   };
 

@@ -30,6 +30,8 @@ import {
   isPublicHttpsMediaUrl,
   resolveReusableRemoteUrl,
 } from '@/domain/influencer/remote-media-expiry';
+import { classifyTelemetryErrorCategory } from '@/domain/influencer/product-analytics';
+import { captureProductEvent } from '@/services/analytics/product-analytics';
 import { createIdempotentRequestId } from '@/domain/influencer/request-id';
 import type { InfluencerTask, OptimisticSubmissionPhase } from '@/domain/influencer/types';
 import { tActive } from '@/i18n/translate';
@@ -384,36 +386,58 @@ export function createCharacterDesignSlice(
                   );
 
             let created: InfluencerTask;
+            const submitStartedAt = Date.now();
+            const reportCharacterFailed = (err: unknown) => {
+              captureProductEvent('action_failed', {
+                action: 'character_design_submit',
+                ...(typeof err === 'object' && err !== null && 'status' in err && typeof (err as { status?: unknown }).status === 'number'
+                  ? { status_code: (err as { status: number }).status }
+                  : {}),
+                error_code: classifyTelemetryErrorCategory(err),
+                duration_ms: Math.max(0, Date.now() - submitStartedAt),
+              });
+            };
             try {
               created = await gatewayApi.createCharacter(
                 token,
                 buildSubmitPayload(reqId, uploadedImageUrl),
               );
             } catch (submitErr) {
-              if (
-                input.refPhoto &&
-                typeof input.refPhoto.uri === 'string' &&
-                !isHttpSchemeUrl(input.refPhoto.uri) &&
-                isGatewayStaleReferenceImageError(submitErr)
-              ) {
-                const reuploaded = await uploadLocalOrAssetImageToGateway({
-                  token,
-                  source: input.refPhoto.uri,
-                  tag: 'character-ref',
-                  knownMeta: input.refPhoto.meta,
-                  scope,
-                  forceReupload: true,
-                });
-                if (!reuploaded?.url) throw submitErr;
-                const retryReqId = createIdempotentRequestId('char', makeHexToken());
-                created = await gatewayApi.createCharacter(
-                  token,
-                  buildSubmitPayload(retryReqId, reuploaded.url),
-                );
-              } else {
-                throw submitErr;
+              try {
+                if (
+                  input.refPhoto &&
+                  typeof input.refPhoto.uri === 'string' &&
+                  !isHttpSchemeUrl(input.refPhoto.uri) &&
+                  isGatewayStaleReferenceImageError(submitErr)
+                ) {
+                  const reuploaded = await uploadLocalOrAssetImageToGateway({
+                    token,
+                    source: input.refPhoto.uri,
+                    tag: 'character-ref',
+                    knownMeta: input.refPhoto.meta,
+                    scope,
+                    forceReupload: true,
+                  });
+                  if (!reuploaded?.url) throw submitErr;
+                  const retryReqId = createIdempotentRequestId('char', makeHexToken());
+                  created = await gatewayApi.createCharacter(
+                    token,
+                    buildSubmitPayload(retryReqId, reuploaded.url),
+                  );
+                } else {
+                  throw submitErr;
+                }
+              } catch (finalErr) {
+                reportCharacterFailed(finalErr);
+                throw finalErr;
               }
             }
+
+            captureProductEvent('identity_creation_submitted', {
+              tool: 'character_design',
+              ...(cnModelSpec?.modelId ? { model_id: cnModelSpec.modelId } : {}),
+              ...(cnModelSpec?.resolution ? { resolution: cnModelSpec.resolution } : {}),
+            });
 
             return {
               created,

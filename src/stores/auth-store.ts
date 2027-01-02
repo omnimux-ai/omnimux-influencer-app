@@ -73,7 +73,11 @@ import {
   evaluateWalletResume,
   type PendingPaywallSubmission,
 } from '@/domain/influencer/wallet-recovery';
-import { captureProductEvent } from '@/services/analytics/product-analytics';
+import { classifyTelemetryErrorCategory } from '@/domain/influencer/product-analytics';
+import {
+  captureProductEvent,
+  noteProductAuthMethod,
+} from '@/services/analytics/product-analytics';
 import { gatewayApi } from '@/services/api/gateway-client';
 import { clearAppQueryCache } from '@/services/api/query-client';
 import { StarmiroAppleAuth } from '../../modules/starmiro-apple-auth';
@@ -253,7 +257,7 @@ interface AuthState {
   ) => Promise<void>;
   dismissOnboardingGuide: () => void;
   markMockOnboardingMultiviewConsumed: () => void;
-  openPaywall: (requiredCredits: number, onResume: () => Promise<void>) => void;
+  openPaywall: (requiredCredits: number, onResume: () => Promise<void>, trigger?: string) => void;
   closePaywall: () => void;
   openWebWallet: () => Promise<void>;
   simulateMockTopup: (addedCredits?: number) => Promise<void>;
@@ -366,6 +370,7 @@ async function completeNativeAuthSession(
   flowEpoch: number,
   set: (partial: Partial<AuthState>) => void,
   get: () => AuthState,
+  authMethod: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (outcome.kind === 'mfa_required') {
     return { ok: false, error: outcome.message };
@@ -391,6 +396,7 @@ async function completeNativeAuthSession(
   const nextAvatarUrl =
     normalizeAccountAvatarUrl(me.avatar_url) ??
     normalizeAccountAvatarUrl(outcome.user.avatar_url);
+  noteProductAuthMethod(authMethod);
   set({
     isGuest: false,
     token: outcome.accessToken,
@@ -774,6 +780,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   openLoginGate(reason) {
+    captureProductEvent('login_gate_viewed', { reason: reason ?? 'generate' });
     set({
       loginGateOpen: true,
       loginGateReason: reason ?? 'generate',
@@ -1029,6 +1036,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const nextAccountUsername = me.username.trim();
       const nextDisplayName = (me.display_name || '').trim();
       const nextAvatarUrl = normalizeAccountAvatarUrl(me.avatar_url);
+      noteProductAuthMethod('browser_device');
       set({
         isGuest: false,
         token: resolvedToken,
@@ -1064,6 +1072,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       useToastStore.getState().show(tActive('store.auth.signedIn'), 'success');
     } catch (err) {
       abortController.abort();
+      captureProductEvent('login_failed', {
+        auth_method: 'browser_device',
+        error_category: classifyTelemetryErrorCategory(err),
+      });
       set({ userCodePrompt: null, verificationUrl: null });
       const msg = err instanceof Error ? err.message : tActive('store.auth.signInFailed');
       useToastStore.getState().show(msg, 'error');
@@ -1313,11 +1325,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get, 'sms');
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
+      captureProductEvent('login_failed', {
+        auth_method: 'sms',
+        error_category: classifyTelemetryErrorCategory(err),
+      });
       return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
@@ -1402,11 +1418,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get, 'email');
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
+      captureProductEvent('login_failed', {
+        auth_method: 'email',
+        error_category: classifyTelemetryErrorCategory(err),
+      });
       return { ok: false, error: formatNativeAuthErrorMessage(err, locale, getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
@@ -1444,6 +1464,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return { ok: false, cancelled: true };
       }
       if (result.status === 'cancelled') {
+        captureProductEvent('login_failed', { auth_method: 'google', error_category: 'cancelled' });
         return { ok: false, cancelled: true };
       }
       if (result.status === 'fallback_browser') {
@@ -1457,11 +1478,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return { ok: false, cancelled: true };
       }
-      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get, 'google');
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, cancelled: true };
       }
+      captureProductEvent('login_failed', {
+        auth_method: 'google',
+        error_category: classifyTelemetryErrorCategory(err),
+      });
       return { ok: false, error: formatNativeAuthErrorMessage(err, locale, getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch || handoffToBrowser) {
@@ -1489,11 +1514,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get, 'wechat');
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
+      captureProductEvent('login_failed', {
+        auth_method: 'wechat',
+        error_category: classifyTelemetryErrorCategory(err),
+      });
       return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
@@ -1556,6 +1585,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       const validated = validateWeChatNativeAuthResult(result, state);
       if (!validated.ok) {
+        captureProductEvent('login_failed', {
+          auth_method: 'wechat',
+          error_category: validated.cancelled ? 'cancelled' : classifyTelemetryErrorCategory(validated.error),
+        });
         return validated;
       }
       if (Platform.OS !== 'web') {
@@ -1592,11 +1625,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return { ok: false, cancelled: true };
       }
-      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get, 'wechat');
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, cancelled: true };
       }
+      captureProductEvent('login_failed', {
+        auth_method: 'wechat',
+        error_category: classifyTelemetryErrorCategory(err),
+      });
       return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
@@ -1631,11 +1668,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get, 'apple');
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
+      captureProductEvent('login_failed', {
+        auth_method: 'apple',
+        error_category: classifyTelemetryErrorCategory(err),
+      });
       return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
@@ -1672,6 +1713,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return { ok: false, cancelled: true };
       }
       if (result.status === 'cancelled') {
+        captureProductEvent('login_failed', { auth_method: 'apple', error_category: 'cancelled' });
         return { ok: false, cancelled: true };
       }
       const outcome = await signInWithAppleIdentityToken({
@@ -1682,11 +1724,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return { ok: false, cancelled: true };
       }
-      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get, 'apple');
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, cancelled: true };
       }
+      captureProductEvent('login_failed', {
+        auth_method: 'apple',
+        error_category: classifyTelemetryErrorCategory(err),
+      });
       return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
@@ -1767,6 +1813,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (signOutEpoch !== authStateEpoch) {
       return;
     }
+    noteProductAuthMethod(null);
     clearAppQueryCache();
     set({
       isGuest: true,
@@ -2128,12 +2175,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return false;
     }
     if (!StarmiroStoreKit.isNativeAvailable()) {
+      captureProductEvent('purchase_failed', {
+        product_type: product.product_type,
+        sku_code: product.sku_code,
+        error_category: 'store_unavailable',
+      });
       useToastStore
         .getState()
         .show(tActive('store.auth.iapDeviceOnly'), 'info');
       return false;
     }
     set({ billingBusy: true, billingError: null });
+    captureProductEvent('purchase_started', {
+      product_type: product.product_type,
+      sku_code: product.sku_code,
+    });
     try {
       let appToken = state.billingMe?.app_account_token?.trim() ?? '';
       if (!appToken) {
@@ -2168,6 +2224,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       const tx = await StarmiroStoreKit.purchase(product.apple_product_id, appToken);
       if (tx.status === 'cancelled') {
+        captureProductEvent('purchase_failed', {
+          product_type: product.product_type,
+          sku_code: product.sku_code,
+          error_category: 'cancelled',
+        });
         return false;
       }
       if (tx.status === 'pending') {
@@ -2175,6 +2236,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return false;
       }
       if (tx.status !== 'verified') {
+        captureProductEvent('purchase_failed', {
+          product_type: product.product_type,
+          sku_code: product.sku_code,
+          error_category: 'verify_failed',
+        });
         useToastStore.getState().show(tActive('store.auth.iapIncomplete'), 'error');
         return false;
       }
@@ -2216,6 +2282,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       return true;
     } catch (error) {
+      captureProductEvent('purchase_failed', {
+        product_type: product.product_type,
+        sku_code: product.sku_code,
+        error_category: classifyTelemetryErrorCategory(error),
+      });
       const msg = error instanceof Error ? error.message : tActive('store.auth.iapVerifyFailed');
       set({ billingError: msg });
       useToastStore.getState().show(msg, 'error');
@@ -2377,9 +2448,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     });
   },
 
-  openPaywall(requiredCredits, onResume) {
+  openPaywall(requiredCredits, onResume, trigger) {
     const baseline = get().rawQuota;
-    captureProductEvent('paywall_viewed', { required_credits: requiredCredits });
+    captureProductEvent('paywall_viewed', {
+      required_credits: requiredCredits,
+      ...(trigger ? { trigger } : {}),
+    });
     set({
       paywallOpen: true,
       paywallAwaiting: false,

@@ -60,6 +60,7 @@ import type {
   AdminPublishTemplateResponse,
 } from '@/domain/influencer/admin-template-publish';
 import type { LinkImportReportPayload } from '@/domain/influencer/link-telemetry';
+import type { TelemetryEventsBatchPayload } from '@/domain/influencer/product-analytics';
 import type {
   ResearchVideoGatewayDto,
   ResearchVideoVariantDto,
@@ -493,6 +494,34 @@ export const gatewayApi = {
       },
       { timeoutMs: 8_000 },
     );
+  },
+
+  async reportTelemetryEvents(
+    token: string | null,
+    payload: TelemetryEventsBatchPayload,
+    headers?: Record<string, string>,
+  ): Promise<void> {
+    const reqHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Starmiro-Edition': getAppEdition(),
+      ...headers,
+    };
+    const cleanToken = typeof token === 'string' && token.trim() ? token.trim() : null;
+    if (cleanToken) {
+      reqHeaders.Authorization = `Bearer ${cleanToken}`;
+    }
+    const res = await fetchWithTimeout(
+      `${getApiBaseUrl()}/api/influencer/v1/telemetry/events`,
+      {
+        method: 'POST',
+        headers: reqHeaders,
+        body: JSON.stringify(payload),
+      },
+      8_000,
+    );
+    if (!res.ok) {
+      throw new Error(`telemetry HTTP ${res.status}`);
+    }
   },
 
   async fetchPublicStyleAssets(

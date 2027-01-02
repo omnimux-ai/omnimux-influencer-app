@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { getPostHogHost, getPostHogProjectToken } from '../../../config/env';
 import {
+  chunkTelemetryEvents,
+  classifyTelemetryErrorCategory,
   diffProductAnalyticsSession,
+  isAnonymousTelemetryEventAllowed,
+  isProductAnalyticsEventAllowedForEdition,
   normalizeProductAnalyticsDistinctId,
   normalizeProductAnalyticsScreenName,
+  normalizeTelemetryInstallId,
   PRODUCT_ANALYTICS_EVENTS,
   resolveProductAnalyticsDistinctId,
   sanitizeProductAnalyticsProperties,
@@ -140,9 +145,92 @@ describe('product analytics property allowlist', () => {
         resolution: '720p',
         quality_tier: 'fast',
         duration_sec: 12,
+        ref_source: 'template',
         prompt: 'private prompt',
       }),
     ).toEqual({ resolution: '720p', quality_tier: 'fast', duration_sec: 12 });
+  });
+
+  it('keeps global restricted to 5 events and allows all 15 approved events on cn', () => {
+    expect(isProductAnalyticsEventAllowedForEdition('global', 'signed_in')).toBe(true);
+    expect(isProductAnalyticsEventAllowedForEdition('global', 'login_gate_viewed')).toBe(false);
+    expect(isProductAnalyticsEventAllowedForEdition('global', 'work_exported')).toBe(false);
+
+    const allEvents = Object.values(PRODUCT_ANALYTICS_EVENTS);
+    expect(allEvents).toHaveLength(15);
+    for (const ev of allEvents) {
+      expect(isProductAnalyticsEventAllowedForEdition('cn', ev)).toBe(true);
+    }
+
+    expect(
+      sanitizeProductAnalyticsProperties(
+        PRODUCT_ANALYTICS_EVENTS.remakeSubmitted,
+        {
+          resolution: '1080p',
+          quality_tier: 'pro',
+          duration_sec: 5,
+          ref_source: 'link_import',
+          phone: '13800138000',
+          prompt: 'private',
+        },
+        'cn',
+      ),
+    ).toEqual({
+      resolution: '1080p',
+      quality_tier: 'pro',
+      duration_sec: 5,
+      ref_source: 'link_import',
+    });
+
+    expect(
+      sanitizeProductAnalyticsProperties(
+        PRODUCT_ANALYTICS_EVENTS.signedIn,
+        { auth_method: 'wechat', email: 'drop@example.com' },
+        'cn',
+      ),
+    ).toEqual({ auth_method: 'wechat' });
+
+    expect(
+      sanitizeProductAnalyticsProperties(
+        PRODUCT_ANALYTICS_EVENTS.appLifecycle,
+        { lifecycle_state: 'bogus_state' },
+        'cn',
+      ),
+    ).toEqual({});
+
+    expect(isAnonymousTelemetryEventAllowed('screen_view')).toBe(true);
+    expect(isAnonymousTelemetryEventAllowed('app_lifecycle')).toBe(true);
+    expect(isAnonymousTelemetryEventAllowed('login_gate_viewed')).toBe(true);
+    expect(isAnonymousTelemetryEventAllowed('login_failed')).toBe(true);
+    expect(isAnonymousTelemetryEventAllowed('action_failed')).toBe(true);
+    expect(isAnonymousTelemetryEventAllowed('purchase_completed')).toBe(false);
+    expect(isAnonymousTelemetryEventAllowed('remake_submitted')).toBe(false);
+    expect(isAnonymousTelemetryEventAllowed('signed_in')).toBe(false);
+  });
+
+  it('validates install ids, classifies errors, and chunks batches at max 30', () => {
+    expect(normalizeTelemetryInstallId(' inst_1234567890abcdef ')).toBe('inst_1234567890abcdef');
+    expect(normalizeTelemetryInstallId('short')).toBeNull();
+    expect(normalizeTelemetryInstallId('bad id with spaces!!!')).toBeNull();
+
+    expect(classifyTelemetryErrorCategory({ code: 'cancelled' })).toBe('cancelled');
+    expect(classifyTelemetryErrorCategory({ code: 'request_timeout' })).toBe('timeout');
+    expect(classifyTelemetryErrorCategory({ status: 402 })).toBe('insufficient_credits');
+    expect(classifyTelemetryErrorCategory({ status: 429 })).toBe('rate_limited');
+    expect(classifyTelemetryErrorCategory({ status: 401 })).toBe('unauthorized');
+    expect(classifyTelemetryErrorCategory({ status: 503 })).toBe('server_error');
+    expect(classifyTelemetryErrorCategory({ status: 401, message: 'cancelled' })).toBe('unauthorized');
+    expect(classifyTelemetryErrorCategory({ status: 500, message: 'verify failed' })).toBe('server_error');
+    expect(classifyTelemetryErrorCategory(new Error('Network request failed'))).toBe('network');
+    expect(classifyTelemetryErrorCategory(new Error('13800138000 secret'))).toBe('unknown');
+
+    const items = Array.from({ length: 65 }, (_, i) => ({
+      event_name: PRODUCT_ANALYTICS_EVENTS.screenView,
+      ts_ms: 1_700_000_000_000 + i,
+      properties: { screen_name: 'home' },
+    }));
+    const chunks = chunkTelemetryEvents(items);
+    expect(chunks.map((c) => c.length)).toEqual([30, 30, 5]);
   });
 });
 

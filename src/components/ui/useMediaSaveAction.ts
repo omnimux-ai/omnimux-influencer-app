@@ -14,6 +14,7 @@ import {
   type ResolvedSaveTarget,
 } from '@/domain/influencer/media-save';
 import { translate, useLocale } from '@/i18n';
+import { captureProductEvent } from '@/services/analytics/product-analytics';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 
 const POST_SAVE_NOTICE_DURATION_MS = 3200;
@@ -234,7 +235,14 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
             );
           }
         }, MEDIA_SAVE_SUCCESS_HOLD_MS);
-        return delivery === 'photo_library' && !target.isFallbackCover;
+        const savedToAlbum = delivery === 'photo_library' && !target.isFallbackCover;
+        if (savedToAlbum) {
+          captureProductEvent('work_exported', {
+            media_type: target.mediaKind,
+            destination: 'album',
+          });
+        }
+        return savedToAlbum;
       } catch (err) {
         if (!mountedRef.current || runIdRef.current !== currentRunId) {
           return false;
