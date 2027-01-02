@@ -5,6 +5,7 @@ import {
   classifyTelemetryErrorCategory,
   diffProductAnalyticsSession,
   isAnonymousTelemetryEventAllowed,
+  isNativeShareCompleted,
   isProductAnalyticsEventAllowedForEdition,
   normalizeProductAnalyticsDistinctId,
   normalizeProductAnalyticsScreenName,
@@ -215,14 +216,25 @@ describe('product analytics property allowlist', () => {
 
     expect(classifyTelemetryErrorCategory({ code: 'cancelled' })).toBe('cancelled');
     expect(classifyTelemetryErrorCategory({ code: 'request_timeout' })).toBe('timeout');
+    expect(classifyTelemetryErrorCategory({ name: 'RequestTimeoutError' })).toBe('timeout');
+    expect(classifyTelemetryErrorCategory({ code: 'otp_invalid', status: 400, message: 'cancelled' })).toBe('otp_invalid');
+    expect(classifyTelemetryErrorCategory({ code: 'store_unavailable', status: 500, message: 'timeout' })).toBe('store_unavailable');
+    expect(classifyTelemetryErrorCategory({ code: 'verify_mismatch', status: 400, message: 'network' })).toBe('verify_failed');
+    expect(classifyTelemetryErrorCategory({ code: 'network_down', message: 'cancelled' })).toBe('network');
     expect(classifyTelemetryErrorCategory({ status: 402 })).toBe('insufficient_credits');
     expect(classifyTelemetryErrorCategory({ status: 429 })).toBe('rate_limited');
     expect(classifyTelemetryErrorCategory({ status: 401 })).toBe('unauthorized');
+    expect(classifyTelemetryErrorCategory({ status: 403 })).toBe('unauthorized');
+    expect(classifyTelemetryErrorCategory({ status: 400 })).toBe('client_error');
     expect(classifyTelemetryErrorCategory({ status: 503 })).toBe('server_error');
     expect(classifyTelemetryErrorCategory({ status: 401, message: 'cancelled' })).toBe('unauthorized');
     expect(classifyTelemetryErrorCategory({ status: 500, message: 'verify failed' })).toBe('server_error');
     expect(classifyTelemetryErrorCategory(new Error('Network request failed'))).toBe('network');
     expect(classifyTelemetryErrorCategory(new Error('13800138000 secret'))).toBe('unknown');
+
+    expect(isNativeShareCompleted('sharedAction', 'dismissedAction')).toBe(true);
+    expect(isNativeShareCompleted(undefined, 'dismissedAction')).toBe(true);
+    expect(isNativeShareCompleted('dismissedAction', 'dismissedAction')).toBe(false);
 
     const items = Array.from({ length: 65 }, (_, i) => ({
       event_name: PRODUCT_ANALYTICS_EVENTS.screenView,

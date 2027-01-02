@@ -2190,6 +2190,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       product_type: product.product_type,
       sku_code: product.sku_code,
     });
+    let purchaseSucceeded = false;
     try {
       let appToken = state.billingMe?.app_account_token?.trim() ?? '';
       if (!appToken) {
@@ -2273,6 +2274,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       useToastStore
         .getState()
         .show(tActive('store.auth.iapPurchaseSuccess', { title: product.title }), 'success');
+      purchaseSucceeded = true;
       captureProductEvent('purchase_completed', {
         product_type: product.product_type,
         sku_code: product.sku_code,
@@ -2282,11 +2284,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       return true;
     } catch (error) {
-      captureProductEvent('purchase_failed', {
-        product_type: product.product_type,
-        sku_code: product.sku_code,
-        error_category: classifyTelemetryErrorCategory(error),
-      });
+      if (!purchaseSucceeded) {
+        captureProductEvent('purchase_failed', {
+          product_type: product.product_type,
+          sku_code: product.sku_code,
+          error_category: classifyTelemetryErrorCategory(error),
+        });
+      }
       const msg = error instanceof Error ? error.message : tActive('store.auth.iapVerifyFailed');
       set({ billingError: msg });
       useToastStore.getState().show(msg, 'error');

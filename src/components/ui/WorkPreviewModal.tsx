@@ -28,6 +28,7 @@ import {
 import { resolveWorkPreviewMeasuredRatio } from '@/domain/influencer/media-framing';
 import { resolveTaskSaveTarget } from '@/domain/influencer/media-save';
 import { localizeTaskTitle } from '@/domain/influencer/mock-catalog-en';
+import { isNativeShareCompleted } from '@/domain/influencer/product-analytics';
 import { isOptimisticTask } from '@/domain/influencer/optimistic-tasks';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
@@ -444,6 +445,26 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     const recordExport = (destination: 'system_share' | 'copy_link') => {
       captureProductEvent('work_exported', { media_type: mediaType, destination });
     };
+    const runNativeShare = (content: Parameters<typeof Share.share>[0]) => {
+      void Share.share(content)
+        .then((result) => {
+          if (isNativeShareCompleted(result.action, Share.dismissedAction)) {
+            recordExport('system_share');
+          }
+        })
+        .catch(() => undefined);
+    };
+    const runWebShare = (
+      nav: { share: (data: { title?: string; text?: string; url?: string }) => Promise<void> },
+      data: { title?: string; text?: string; url?: string },
+    ) => {
+      void nav
+        .share(data)
+        .then(() => {
+          recordExport('system_share');
+        })
+        .catch(() => undefined);
+    };
     if (isLocalImportedTask(task)) {
       const localFileUri = isVideoTaskKind(task.kind)
         ? (typeof task.video_uri === 'string' ? task.video_uri.trim() : '')
@@ -454,14 +475,11 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       if (Platform.OS === 'web') {
         const nav = typeof navigator !== 'undefined' ? navigator : undefined;
         if (remoteSourceUrl && nav && typeof nav.share === 'function') {
-          recordExport('system_share');
-          void nav
-            .share({
-              title: t('workPreview.shareTitle', { brand: brandName, title: localizedTitle }),
-              text: `${localizedTitle} ${remoteSourceUrl}`,
-              url: remoteSourceUrl,
-            })
-            .catch(() => undefined);
+          runWebShare(nav, {
+            title: t('workPreview.shareTitle', { brand: brandName, title: localizedTitle }),
+            text: `${localizedTitle} ${remoteSourceUrl}`,
+            url: remoteSourceUrl,
+          });
           return;
         }
         if (remoteSourceUrl && nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
@@ -479,17 +497,14 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       }
 
       if (Platform.OS === 'ios' && localFileUri.startsWith('file://')) {
-        recordExport('system_share');
-        void Share.share({ url: localFileUri });
+        runNativeShare({ url: localFileUri });
         return;
       }
       if (remoteSourceUrl) {
-        recordExport('system_share');
-        void Share.share({ message: `${localizedTitle} ${remoteSourceUrl}` });
+        runNativeShare({ message: `${localizedTitle} ${remoteSourceUrl}` });
         return;
       }
-      recordExport('system_share');
-      void Share.share({ message: localizedTitle });
+      runNativeShare({ message: localizedTitle });
       return;
     }
 
@@ -500,8 +515,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
           ? cachedMultiviewSource
           : cachedPosterSource;
       if (candidateCachedUri && verifyCachedWorkFileExists(candidateCachedUri)) {
-        recordExport('system_share');
-        void Share.share({ url: candidateCachedUri });
+        runNativeShare({ url: candidateCachedUri });
         return;
       }
     }
@@ -513,14 +527,11 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     if (Platform.OS === 'web') {
       const nav = typeof navigator !== 'undefined' ? navigator : undefined;
       if (nav && typeof nav.share === 'function') {
-        recordExport('system_share');
-        void nav
-          .share({
-            title: t('workPreview.shareTitle', { brand: brandName, title: localizedTitle }),
-            text: message,
-            ...(shareUrl ? { url: shareUrl } : {}),
-          })
-          .catch(() => undefined);
+        runWebShare(nav, {
+          title: t('workPreview.shareTitle', { brand: brandName, title: localizedTitle }),
+          text: message,
+          ...(shareUrl ? { url: shareUrl } : {}),
+        });
         return;
       }
       if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
@@ -536,8 +547,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       showToast(t('workPreview.webShareHint'), 'info');
       return;
     }
-    recordExport('system_share');
-    void Share.share({ message });
+    runNativeShare({ message });
   };
 
   const isLocalTask = isLocalImportedTask(task);

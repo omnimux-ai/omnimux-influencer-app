@@ -312,6 +312,13 @@ export interface TelemetryEventsBatchPayload {
   events: TelemetryEventWireItem[];
 }
 
+export function isNativeShareCompleted(
+  action: string | undefined,
+  dismissedAction: string,
+): boolean {
+  return action !== dismissedAction;
+}
+
 export function chunkTelemetryEvents(
   events: readonly TelemetryEventWireItem[],
   maxBatch: number = MAX_TELEMETRY_BATCH_SIZE,
