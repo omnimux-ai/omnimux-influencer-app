@@ -46,11 +46,11 @@ const VALID_GLOBAL_ENV = {
 
 function makeCnConfig(overrides = {}) {
   return {
-    name: '星镜拍',
+    name: '创造她',
     scheme: 'xingjingpai',
     version: '1.0.0',
     locales: {
-      'zh-Hans': { ios: { CFBundleDisplayName: '星镜拍' } },
+      'zh-Hans': { ios: { CFBundleDisplayName: '创造她' } },
     },
     ios: {
       bundleIdentifier: 'app.xingjingpai',

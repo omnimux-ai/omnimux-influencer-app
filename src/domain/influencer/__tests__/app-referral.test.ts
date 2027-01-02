@@ -32,6 +32,9 @@ describe('app referral domain rules', () => {
     expect(DEFAULT_REFERRAL_MAX_INVITES).toBe(3);
 
     expect(
+      extractReferralCodeFromText('创造她邀请码 STAR2345 完成首张定妆双方各得 50 星钻'),
+    ).toBe('STAR2345');
+    expect(
       extractReferralCodeFromText('星镜拍邀请码 STAR2345 完成首张定妆双方各得 50 星钻'),
     ).toBe('STAR2345');
     expect(
@@ -76,8 +79,23 @@ describe('app referral domain rules', () => {
     expect(share.code).toBe('STAR2345');
     expect(share.shareUrl).toBe('https://xingjingpai.pages.dev/?ref=STAR2345');
     expect(share.tokenText).toBe(
-      '一张照片，就能复刻爆款视频，填码领 50 星钻免费体验。星镜拍邀请码：STAR2345',
+      '一张照片，就能复刻爆款视频，填码领 50 星钻免费体验。创造她邀请码：STAR2345',
     );
+    expect(share.systemTitle).toBe('创造她邀请好友得星钻');
+    expect(
+      resolveLocalizedInviteShare({
+        summary: {
+          share_url: 'https://shuangziyun.cn/?ref=STAR2345',
+          share_token_text: '星镜拍邀请码 STAR2345 完成首张定妆双方各得 50 星钻',
+        },
+        fallback: share,
+        locale: 'zh-CN',
+        edition: 'cn',
+      }),
+    ).toEqual({
+      shareUrl: 'https://shuangziyun.cn/?ref=STAR2345',
+      shareTokenText: share.tokenText,
+    });
     expect(extractReferralCodeFromText(share.tokenText)).toBe('STAR2345');
     expect(share.tokenText).not.toContain('·');
     expect(share.tokenText).not.toContain('✦');
@@ -215,6 +233,7 @@ describe('app referral domain rules', () => {
     );
     expect(extractReferralCodeFromText(globalZh.tokenText)).toBe('STAR2345');
     expect(globalZh.tokenText).not.toContain('星镜拍');
+    expect(globalZh.tokenText).not.toContain('创造她');
     expect(globalZh.tokenText).not.toContain('·');
     expect(globalZh.tokenText).not.toContain('✦');
     expect(globalZh.systemTitle).toBe('Starmiro 邀请好友得星钻');

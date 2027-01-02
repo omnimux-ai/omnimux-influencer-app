@@ -26,7 +26,7 @@ export const EDITION_RELEASE_CONTRACTS = Object.freeze({
     bundleId: 'app.xingjingpai',
     androidPackage: 'app.xingjingpai',
     scheme: 'xingjingpai',
-    name: '星镜拍',
+    name: '创造她',
     versionManifest: 'public/version.json',
     allowedApiOrigins: Object.freeze(['https://api.shuangziyun.cn']),
     allowedWebOrigins: Object.freeze(['https://shuangziyun.cn']),
@@ -969,12 +969,17 @@ export function checkResolvedExpoConfig({
             fix: `Point ${edition} "${locKey}" locale to a JSON file with ios.CFBundleDisplayName="${contract.name}".`,
           });
         }
-        if (edition === 'global' && locKey === 'zh-Hans' && localeRaw.includes('星镜拍')) {
+        if (
+          edition === 'global' &&
+          locKey === 'zh-Hans' &&
+          (localeRaw.includes('创造她') || localeRaw.includes('星镜拍'))
+        ) {
           problems.push({
             rule: 'expo-config-global-locale-cn-brand-leak',
             target: `${sourceLabel}.locales.zh-Hans`,
             observed: 'contains CN brand literal',
-            constraint: 'Global zh-Hans locale JSON must not contain CN brand literal "星镜拍".',
+            constraint:
+              'Global zh-Hans locale JSON must not contain CN brand literals ("创造她" or legacy "星镜拍").',
             fix: 'Use locales/global-zh-Hans.json with Starmiro branding for global builds.',
           });
         }

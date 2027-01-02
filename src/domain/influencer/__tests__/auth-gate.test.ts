@@ -78,8 +78,8 @@ describe('auth gate domain rules', () => {
       expect('cardDesc' in copy).toBe(false);
     }
     expect(resolveLoginGateCopy('session_expired').title).toBe('重新登录');
-    expect(resolveLoginGateCopy('account').title).toBe('登录星镜拍');
-    expect(resolveLoginGateCopy('generate').title).toBe('登录星镜拍');
+    expect(resolveLoginGateCopy('account').title).toBe('登录创造她');
+    expect(resolveLoginGateCopy('generate').title).toBe('登录创造她');
     expect(resolveLoginGateCopy('account', 'global', 'en').title).toBe('Sign in to Starmiro');
     expect(resolveLoginGateCopy('session_expired', 'global', 'en').title).toBe('Sign in again');
     expect(resolveLoginGateCopy('account', 'global', 'zh-CN').title).toBe('登录 Starmiro');

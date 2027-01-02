@@ -611,7 +611,7 @@ export function resolveLoginGateCopy(
     };
   }
   return {
-    title: '登录星镜拍',
+    title: '登录创造她',
   };
 }
 

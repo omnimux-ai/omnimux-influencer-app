@@ -46,7 +46,7 @@ describe('app edition domain contract', () => {
   it('preserves CN edition capabilities cleanly', () => {
     const cn = getEditionCapabilitiesFor('cn');
     expect(cn).toEqual(APP_EDITION_PROFILES.cn);
-    expect(cn.brandName['zh-CN']).toBe('星镜拍');
+    expect(cn.brandName['zh-CN']).toBe('创造她');
     expect(cn.defaultLocale).toBe('zh-CN');
     expect(cn.supportedLocales).toEqual(['zh-CN']);
     expect(cn.defaultCurrency).toBe('CNY');

@@ -1,7 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 
 const APP_VERSION = '1.0.0';
-const CN_IOS_BUILD_NUMBER = '62';
+const CN_IOS_BUILD_NUMBER = '63';
 const GLOBAL_IOS_BUILD_NUMBER = '12';
 
 const isGlobal = process.env.EXPO_PUBLIC_APP_EDITION?.trim().toLowerCase() === 'global';
@@ -102,7 +102,7 @@ const cnUrlTypes = weChatAppId
 const urlTypes = isGlobal ? globalUrlTypes : cnUrlTypes;
 
 const config: ExpoConfig = {
-  name: isGlobal ? 'Starmiro' : '星镜拍',
+  name: isGlobal ? 'Starmiro' : '创造她',
   slug: isGlobal ? 'starmiro' : 'xingjingpai',
   version: APP_VERSION,
   orientation: 'portrait',
@@ -171,8 +171,8 @@ const config: ExpoConfig = {
     bundler: 'metro',
     output: 'single',
     favicon: './assets/favicon.png',
-    name: isGlobal ? 'Starmiro' : '星镜拍',
-    shortName: isGlobal ? 'Starmiro' : '星镜拍',
+    name: isGlobal ? 'Starmiro' : '创造她',
+    shortName: isGlobal ? 'Starmiro' : '创造她',
     backgroundColor: '#09090B',
     themeColor: '#09090B',
     lang: isGlobal ? 'en' : 'zh-CN',

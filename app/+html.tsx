@@ -31,7 +31,7 @@ export default function RootHtml({ children }: PropsWithChildren) {
           name="viewport"
           content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
         />
-        <title>{isGlobal ? 'Starmiro' : '星镜拍'}</title>
+        <title>{isGlobal ? 'Starmiro' : '创造她'}</title>
         <meta name="theme-color" content="#09090B" />
         <link rel="canonical" href={webOrigin} />
         <ScrollViewStyleReset />

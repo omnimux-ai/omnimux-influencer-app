@@ -1012,7 +1012,7 @@ describe('repo-wide design-system & boundary invariants', () => {
     const cnBrandLeaks: string[] = [];
     for (const [key, val] of Object.entries(ZH_CN_MESSAGES)) {
       if (key === 'brand.name.cn') continue;
-      if (val.includes('星镜拍')) {
+      if (val.includes('创造她') || val.includes('星镜拍')) {
         cnBrandLeaks.push(`src/i18n/zh-CN.ts:${key}: ${val.slice(0, 40)}`);
       }
     }

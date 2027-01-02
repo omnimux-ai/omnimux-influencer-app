@@ -51,7 +51,7 @@ export const ZH_CN_MESSAGES = {
   'common.unavailable': '暂不可用',
 
   // Brand & Units
-  'brand.name.cn': '星镜拍',
+  'brand.name.cn': '创造她',
   'brand.name.global': 'Starmiro',
   'currency.unit': '星钻',
   'currency.balanceLabel': '星钻余额',

@@ -7,7 +7,7 @@ export const AUTO_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
 export const APP_UPDATE_PREFS_STORAGE_KEY = 'starmiro_app_update_prefs_v1';
 
 export const APP_ABOUT_COPY = {
-  brandName: '星镜拍',
+  brandName: '创造她',
   description: '面向女性主播与博主的短视频创作工具，支持形象建档、真人妆造、爆款复刻和画质提升。',
   storeUpdateHint: '请前往 TestFlight 或应用商店更新至最新版本。',
   forceUpdateHint: '当前版本已停止兼容，升级后即可继续使用。',

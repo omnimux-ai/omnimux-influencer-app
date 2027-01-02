@@ -89,7 +89,7 @@ export interface InviteShareContent {
 
 const VALID_CODE_RE = new RegExp(`^[${REFERRAL_CODE_ALPHABET}]{${REFERRAL_CODE_LENGTH}}$`);
 const TOKEN_CODE_RE = new RegExp(
-  `(?:(?:星镜拍|Starmiro)\\s*邀请码|Starmiro\\s+invite\\s+code)[\\s:：-]*([${REFERRAL_CODE_ALPHABET}]{${REFERRAL_CODE_LENGTH}})(?![A-Z0-9])`,
+  `(?:(?:创造她|星镜拍|Starmiro)\\s*邀请码|Starmiro\\s+invite\\s+code)[\\s:：-]*([${REFERRAL_CODE_ALPHABET}]{${REFERRAL_CODE_LENGTH}})(?![A-Z0-9])`,
   'i',
 );
 const URL_PARAM_RE = /[?&](?:ref|code)=([A-Za-z0-9_-]{8})(?:[&#\s,，。!！?？]|$)/i;
@@ -198,13 +198,13 @@ export function buildInviteShareContent(
       ? `One photo to remake viral videos. Get ${roundedCredits} Gems to try it free with Starmiro invite code: ${normalizedCode}`
       : isGlobal
         ? `一张照片，就能复刻爆款视频，填码领 ${roundedCredits} 星钻免费体验。Starmiro 邀请码：${normalizedCode}`
-        : `一张照片，就能复刻爆款视频，填码领 ${roundedCredits} 星钻免费体验。星镜拍邀请码：${normalizedCode}`;
+        : `一张照片，就能复刻爆款视频，填码领 ${roundedCredits} 星钻免费体验。创造她邀请码：${normalizedCode}`;
   const systemTitle =
     locale === 'en'
       ? 'Invite Friends to Starmiro'
       : isGlobal
         ? 'Starmiro 邀请好友得星钻'
-        : '星镜拍邀请好友得星钻';
+        : '创造她邀请好友得星钻';
   return {
     code: normalizedCode,
     shareUrl,
@@ -245,7 +245,8 @@ export function resolveLocalizedInviteShare(params: {
   const rawToken = summary?.share_token_text?.trim() ?? '';
   const hasBadLocaleOrBrand =
     (locale === 'en' && CJK_TEXT_RE.test(rawToken)) ||
-    (edition === 'global' && rawToken.includes('星镜拍'));
+    rawToken.includes('星镜拍') ||
+    (edition === 'global' && rawToken.includes('创造她'));
   const shareTokenText =
     rawToken && !hasBadLocaleOrBrand ? rawToken : (fallback?.tokenText ?? '');
 
