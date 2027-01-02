@@ -23,6 +23,7 @@ import {
   toggleAdminPublishExtractElement,
   validateAdminPublishLinkInput,
   type AdminPublishJobDto,
+  type AdminSelfUserShape,
 } from '../admin-template-publish';
 
 describe('admin template publish domain rules', () => {
@@ -113,6 +114,40 @@ describe('admin template publish domain rules', () => {
     ).toBe(true);
     expect(
       hasAdminTemplatePublishEntryAccess({
+        role: 10,
+      }),
+    ).toBe(true);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 10,
+        permissions: null as unknown as AdminSelfUserShape['permissions'],
+      }),
+    ).toBe(false);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 10,
+        permissions: {
+          influencer_admin_write: false,
+          admin_permissions: {
+            admin_console: { full_access: false },
+          },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
+        role: 10,
+        permissions: {
+          influencer_admin_write: true,
+          admin_permissions: {
+            admin_console: { full_access: true },
+            influencer_preset: { publish: false },
+          },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      hasAdminTemplatePublishEntryAccess({
         role: 100,
         permissions: {
           admin_permissions: {
@@ -192,27 +227,31 @@ describe('admin template publish domain rules', () => {
 
     const sheetSrc = await readRepoFile('src/components/me/AdminPublishTemplateSheet.tsx');
     expect(sheetSrc).toContain('canAccessAdminPublish');
-    expect(sheetSrc).toContain('isAdmin &&\n    canAccessAdminPublish &&');
+    expect(sheetSrc).toMatch(/isAdmin\s*&&\s*canAccessAdminPublish\s*&&/);
 
     const storeSrc = await readRepoFile('src/stores/admin-publish-store.ts');
     expect(storeSrc).toContain('!auth.canAccessAdminPublish');
 
     const authSrc = await readRepoFile('src/stores/auth-store.ts');
-    expect(authSrc).toContain('canAccessAdminPublish: hasAdminTemplatePublishEntryAccess(me)');
-    for (const anchor of [
-      'async signInDemo()',
-      'async applyDevAuthToken(',
-      'async signOut()',
-      'async handleSessionExpired(',
-      'Preserve credentials on transient network/5xx errors',
-    ]) {
-      const idx = authSrc.indexOf(anchor);
-      expect(idx).toBeGreaterThan(-1);
-      const slice = authSrc.slice(idx, idx + 1500);
-      expect(slice).toContain('userRole: 0');
-      expect(slice).toContain('isAdmin: false');
-      expect(slice).toContain('canAccessAdminPublish: false');
-      expect(slice).toContain('canPublishTemplates: false');
+    const isAdminFalseMatches = Array.from(authSrc.matchAll(/\bisAdmin:\s*false\b/g));
+    expect(isAdminFalseMatches.length).toBeGreaterThanOrEqual(10);
+    for (const match of isAdminFalseMatches) {
+      const start = Math.max(0, (match.index ?? 0) - 200);
+      const end = (match.index ?? 0) + 220;
+      const window = authSrc.slice(start, end);
+      expect(window).toContain('userRole: 0');
+      expect(window).toContain('canAccessAdminPublish: false');
+      expect(window).toContain('canPublishTemplates: false');
+    }
+
+    const isAdminRoleMatches = Array.from(authSrc.matchAll(/\bisAdmin:\s*isAdminUserRole\(/g));
+    expect(isAdminRoleMatches.length).toBeGreaterThanOrEqual(5);
+    for (const match of isAdminRoleMatches) {
+      const start = match.index ?? 0;
+      const window = authSrc.slice(start, start + 220);
+      expect(window).toMatch(
+        /canAccessAdminPublish:\s*(?:hasAdminTemplatePublishEntryAccess\(me\)|true)(?=[,\s])/,
+      );
     }
   });
 

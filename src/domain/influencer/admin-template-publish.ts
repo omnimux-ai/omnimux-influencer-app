@@ -173,20 +173,20 @@ export function hasAdminTemplatePublishEntryAccess(
   self: AdminSelfUserShape | null | undefined,
 ): boolean {
   if (!self || !isAdminUserRole(self.role)) return false;
-  if (self.permissions?.influencer_admin_write === true) return true;
   const perms = self.permissions;
+  if (perms === null) return false;
   if (
-    !perms ||
-    !Object.prototype.hasOwnProperty.call(perms, 'admin_permissions') ||
-    perms.admin_permissions === undefined
+    perms &&
+    Object.prototype.hasOwnProperty.call(perms, 'admin_permissions') &&
+    perms.admin_permissions !== undefined
   ) {
-    return true;
+    const adminPerms = perms.admin_permissions;
+    if (!isRecord(adminPerms)) return false;
+    const presetPerms = adminPerms.influencer_preset;
+    if (!isRecord(presetPerms)) return false;
+    return presetPerms.publish === true;
   }
-  const adminPerms = perms.admin_permissions;
-  if (!isRecord(adminPerms)) return false;
-  const presetPerms = adminPerms.influencer_preset;
-  if (!isRecord(presetPerms)) return false;
-  return presetPerms.publish === true;
+  return true;
 }
 
 export function shouldShowAdminPublishEntry(input: {

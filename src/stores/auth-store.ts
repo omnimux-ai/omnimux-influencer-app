@@ -634,6 +634,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           avatarUrl: null,
           userRole: 0,
           isAdmin: false,
+          canAccessAdminPublish: false,
           canPublishTemplates: false,
           phoneMasked: null,
           emailMasked: null,
