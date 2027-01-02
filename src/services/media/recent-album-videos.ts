@@ -325,7 +325,7 @@ export async function pickSystemAlbumVideoToRefMeta(
     if (perm && perm.status === 'denied' && perm.canAskAgain === false) {
       return {
         status: 'error',
-        reason: '未开启相册访问权限，请在系统设置中允许星镜拍访问照片',
+        reason: '未开启相册访问权限，请在系统设置中允许创造她访问照片',
       };
     }
     return {

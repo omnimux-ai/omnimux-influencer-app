@@ -55,7 +55,7 @@ describe('template share domain rules and UI contracts', () => {
     expect(buildTemplateShareUrl('bad/id', 'https://app.omnimux.ai')).toBeNull();
 
     const copy = buildTemplateShareCopy('财阀千金 · 晚宴回眸\n✦', url!);
-    expect(copy).toBe('星镜拍爆款模板「财阀千金 晚宴回眸」 https://app.omnimux.ai/?template=vt_gala');
+    expect(copy).toBe('创造她爆款模板「财阀千金 晚宴回眸」 https://app.omnimux.ai/?template=vt_gala');
     expect(copy).not.toContain('·');
     expect(copy).not.toContain('✦');
 
@@ -69,9 +69,9 @@ describe('template share domain rules and UI contracts', () => {
       title: '纯欲针织手势舞',
       shareUrl: 'https://app.omnimux.ai/?template=vt_knit',
       appDeepLink: 'xingjingpai://template?id=vt_knit',
-      clipboardText: '星镜拍爆款模板「纯欲针织手势舞」 https://app.omnimux.ai/?template=vt_knit',
-      systemShareTitle: '星镜拍 纯欲针织手势舞',
-      systemShareMessage: '星镜拍爆款模板「纯欲针织手势舞」 https://app.omnimux.ai/?template=vt_knit',
+      clipboardText: '创造她爆款模板「纯欲针织手势舞」 https://app.omnimux.ai/?template=vt_knit',
+      systemShareTitle: '创造她 纯欲针织手势舞',
+      systemShareMessage: '创造她爆款模板「纯欲针织手势舞」 https://app.omnimux.ai/?template=vt_knit',
     });
   });
 
@@ -227,6 +227,7 @@ describe('template share domain rules and UI contracts', () => {
       'Starmiro 爆款模板「晚宴回眸」 https://starmiro.omnimux.ai/?template=vt_gala',
     );
     expect(globalZhPayload?.clipboardText).not.toContain('星镜拍');
+    expect(globalZhPayload?.clipboardText).not.toContain('创造她');
     expect(globalZhPayload?.systemShareTitle).toBe('Starmiro 晚宴回眸');
   });
 });

@@ -184,7 +184,7 @@ export function buildTemplateShareCopy(
       ? `Check out "${cleanTitle}" on Starmiro ${cleanUrl}`
       : `Check out this template on Starmiro ${cleanUrl}`;
   }
-  const brand = edition === 'global' ? 'Starmiro' : '星镜拍';
+  const brand = edition === 'global' ? 'Starmiro' : '创造她';
   const sep = edition === 'global' ? ' ' : '';
   return cleanTitle
     ? `${brand}${sep}爆款模板「${cleanTitle}」 ${cleanUrl}`
@@ -212,7 +212,7 @@ export function buildTemplateSharePayload(input: {
   const templateId = input.id.trim();
   const cleanTitle = sanitizeShareTitle(input.title);
   const clipboardText = buildTemplateShareCopy(cleanTitle, shareUrl, locale, resolvedEdition);
-  const zhBrand = resolvedEdition === 'global' ? 'Starmiro' : '星镜拍';
+  const zhBrand = resolvedEdition === 'global' ? 'Starmiro' : '创造她';
   const zhSep = resolvedEdition === 'global' ? ' ' : '';
 
   return {

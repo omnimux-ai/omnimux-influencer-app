@@ -28,7 +28,7 @@ export interface AppEditionCapabilities {
 export const APP_EDITION_PROFILES: Readonly<Record<AppEdition, AppEditionCapabilities>> = {
   cn: {
     edition: 'cn',
-    brandName: { 'zh-CN': '星镜拍', en: 'Starmiro' },
+    brandName: { 'zh-CN': '创造她', en: 'Starmiro' },
     defaultLocale: 'zh-CN',
     supportedLocales: ['zh-CN'],
     defaultMarket: 'cn',

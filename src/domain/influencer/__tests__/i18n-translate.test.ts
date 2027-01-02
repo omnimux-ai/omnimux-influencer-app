@@ -22,8 +22,8 @@ describe('pure-TS i18n translate helpers', () => {
 
   it('interpolates template placeholders consistently across locales', () => {
     expect(
-      translate('zh-CN', 'workPreview.shareTitle', { brand: '星镜拍', title: '复古写真' }),
-    ).toBe('星镜拍 复古写真');
+      translate('zh-CN', 'workPreview.shareTitle', { brand: '创造她', title: '复古写真' }),
+    ).toBe('创造她 复古写真');
     expect(
       translate('en', 'workPreview.shareTitle', { brand: 'Starmiro', title: 'Retro Look' }),
     ).toBe('Starmiro Retro Look');
@@ -36,10 +36,10 @@ describe('pure-TS i18n translate helpers', () => {
 
     setActiveLocaleSnapshot('zh-CN');
     expect(tActive('common.cancel')).toBe(ZH_CN_MESSAGES['common.cancel']);
-    expect(tActive('store.auth.accountFallback', undefined, 'cn')).toBe('星镜拍账户');
+    expect(tActive('store.auth.accountFallback', undefined, 'cn')).toBe('创造她账户');
     expect(tActive('store.auth.accountFallback', undefined, 'global')).toBe('Starmiro账户');
     expect(translate('zh-CN', 'invite.posterBadge', undefined, 'global')).toBe('Starmiro');
-    expect(translate('zh-CN', 'invite.posterBadge', undefined, 'cn')).toBe('星镜拍');
+    expect(translate('zh-CN', 'invite.posterBadge', undefined, 'cn')).toBe('创造她');
     expect(translate('en', 'update.forceHint', undefined, 'global')).toBe(
       'Please update to the latest version of Starmiro to continue.',
     );

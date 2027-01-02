@@ -205,7 +205,7 @@ export async function startDeviceLogin(opts?: {
   scopeProfile?: 'personal' | 'influencer_admin';
 }): Promise<DeviceCodeStart> {
   let res: Response;
-  const brand = getAppEdition() === 'global' ? 'Starmiro' : '星镜拍';
+  const brand = getAppEdition() === 'global' ? 'Starmiro' : '创造她';
   const payload: Record<string, string> = {
     client_name: Platform.OS === 'web' ? `${brand} H5` : `${brand} iOS/Android App`,
   };

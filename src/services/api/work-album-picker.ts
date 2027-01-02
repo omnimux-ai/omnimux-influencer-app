@@ -139,7 +139,7 @@ export async function pickWorkMediaFromAlbum(opts?: {
         status: 'error',
         reason: isEn
           ? 'Photo library access is off. Allow Starmiro in Settings to import photos or videos.'
-          : '未开启相册访问权限，请在系统设置中允许星镜拍访问照片',
+          : '未开启相册访问权限，请在系统设置中允许创造她访问照片',
       };
     }
     return {
